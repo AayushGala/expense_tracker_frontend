@@ -22,7 +22,7 @@ export function groupByPerson(receivables) {
   return [...people.values()].map((p) => {
     // By transaction, not row: editing a transaction rewrites its row.
     p.items.sort((a, b) => (a.transaction_date ?? '').localeCompare(b.transaction_date ?? '')
-      || a.transaction - b.transaction || a.id - b.id);
+      || a.transaction_id - b.transaction_id || a.id - b.id);
     let running = ZERO;
     p.items = p.items.map((item) => {
       running = running.plus(D(item.amount));

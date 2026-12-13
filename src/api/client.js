@@ -12,12 +12,34 @@ function clearToken() {
   localStorage.removeItem('authToken');
 }
 
-async function request(method, path, body) {
-  const headers = { 'Content-Type': 'application/json' };
+function authHeaders() {
   const token = getToken();
-  if (token) {
-    headers['Authorization'] = `Token ${token}`;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+// An API failure. `fields` maps request fields to what is wrong with them
+// (e.g. {"shares[0].amount": "must be more than zero"}); `status` is the HTTP
+// status (409 means the change conflicts with other data).
+export class ApiError extends Error {
+  constructor(message, status, fields = {}) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.fields = fields;
   }
+}
+
+function handleUnauthorized(path) {
+  // A wrong password is a 401 too: the login form shows it.
+  if (path === '/api/auth/login') return;
+  clearToken();
+  window.location.href = '/login';
+  throw new Error('Unauthorized');
+}
+
+async function request(method, path, body) {
+  const headers = { ...authHeaders() };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
 
   const res = await fetch(`${BASE_URL}${path}`, {
     method,
@@ -25,53 +47,28 @@ async function request(method, path, body) {
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
-  if (res.status === 401) {
-    clearToken();
-    window.location.href = '/login';
-    throw new Error('Unauthorized');
-  }
-
+  if (res.status === 401) handleUnauthorized(path);
   if (res.status === 204) return null;
 
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new Error(errorMessage(data) || `Request failed (${res.status})`);
+    throw new ApiError(errorMessage(data) || `Request failed (${res.status})`, res.status, data.fields ?? {});
   }
 
   return res.json();
 }
 
-// Normalize DRF error shapes into a readable sentence. Handles plain
-// {detail}/{error} bodies and field-keyed validation errors like
-// {"date": ["Books are closed …"], "amount": ["Required."]}.
+// Every API error is {"error": "...", "fields": {...}}. `error` is already a
+// readable sentence (it summarises the field errors), so show it as is.
 function errorMessage(data) {
   if (!data || typeof data !== 'object') return null;
-  if (typeof data.detail === 'string') return data.detail;
-  if (typeof data.error === 'string') return data.error;
-
-  const parts = [];
-  for (const [field, value] of Object.entries(data)) {
-    const text = Array.isArray(value) ? value.join(' ') : String(value);
-    if (!text) continue;
-    // Field names are noise when the message is already a sentence.
-    const needsPrefix = field !== 'non_field_errors' && text.length < 40;
-    parts.push(needsPrefix ? `${field}: ${text}` : text);
-  }
-  return parts.join(' ') || null;
+  return typeof data.error === 'string' ? data.error : null;
 }
 
 // Like request() but returns the raw response body as a Blob (for CSV export).
 async function requestBlob(path) {
-  const headers = {};
-  const token = getToken();
-  if (token) headers['Authorization'] = `Token ${token}`;
-
-  const res = await fetch(`${BASE_URL}${path}`, { headers });
-  if (res.status === 401) {
-    clearToken();
-    window.location.href = '/login';
-    throw new Error('Unauthorized');
-  }
+  const res = await fetch(`${BASE_URL}${path}`, { headers: authHeaders() });
+  if (res.status === 401) handleUnauthorized(path);
   if (!res.ok) throw new Error(`Request failed (${res.status})`);
   return res.blob();
 }
@@ -85,128 +82,138 @@ function qs(params) {
   return s ? `?${s}` : '';
 }
 
-const api = {
-  // Auth
-  async login(username, password) {
-    const data = await request('POST', '/api/auth/login/', { username, password });
-    setToken(data.token);
-    return data;
-  },
+// The API sends money as exact decimal strings ("1849.50"). Report figures
+// only feed charts and labels, which need plain numbers, so the report calls
+// convert these fields; everything that does arithmetic (balances, ledgers,
+// transactions) keeps the strings and goes through utils/money D().
+const REPORT_MONEY_FIELDS = new Set([
+  // summary
+  'total_inflow', 'total_outflow', 'net', 'spent_self', 'spent_others', 'people_owe_you', 'you_owe_people',
+  'transfer_amount', 'investment_amount', 'bill_payment_amount', 'reimbursement_amount', 'payout_amount',
+  'split_others_amount',
+  // cashflow, trends, month review, category insights
+  'income', 'expenses', 'investments', 'saved', 'spent', 'invested', 'average', 'totals', 'change',
+  'projected_spent', 'amount', 'total', 'average_per_transaction', 'monthly_average', 'this_month',
+  // net worth history
+  'assets', 'liabilities', 'receivables', 'net_worth',
+]);
 
-  async register(username, password) {
-    const data = await request('POST', '/api/auth/register/', { username, password });
+function toNumbers(value, key) {
+  if (Array.isArray(value)) return value.map((v) => toNumbers(v, key));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toNumbers(v, k)]));
+  }
+  if (typeof value === 'string' && REPORT_MONEY_FIELDS.has(key) && value !== '') return Number(value);
+  return value;
+}
+
+const report = (path) => (params) => request('GET', `${path}${qs(params)}`).then((d) => toNumbers(d));
+
+const api = {
+  // Auth: the household shares one password.
+  async login(password) {
+    const data = await request('POST', '/api/auth/login', { password });
     setToken(data.token);
     return data;
   },
 
   async logout() {
     try {
-      await request('POST', '/api/auth/logout/');
+      await request('POST', '/api/auth/logout');
     } finally {
       clearToken();
     }
   },
 
-  getMe: () => request('GET', '/api/auth/me/'),
+  // Resolves while the saved token is still a live session.
+  checkSession: () => request('GET', '/api/auth/session'),
 
-  // Bulk data
-  getBootstrapData: () => request('GET', '/api/data/bootstrap/'),
-  getAllData: () => request('GET', '/api/data/all/'),
+  // Reference data: account types, accounts, categories, settings and how far
+  // the books are closed.
+  getBootstrapData: () => request('GET', '/api/bootstrap'),
+  // Everything, for the JSON download.
+  getExport: () => request('GET', '/api/export'),
 
   // Accounts (reference data arrives via bootstrap; only mutations here)
-  createAccount: (data) => request('POST', '/api/accounts/', data),
-  updateAccount: (id, data) => request('PATCH', `/api/accounts/${id}/`, data),
-  deleteAccount: (id) => request('DELETE', `/api/accounts/${id}/`),
+  createAccount: (data) => request('POST', '/api/accounts', data),
+  updateAccount: (id, data) => request('PATCH', `/api/accounts/${id}`, data),
+  deleteAccount: (id) => request('DELETE', `/api/accounts/${id}`),
 
   // Categories
-  createCategory: (data) => request('POST', '/api/categories/', data),
-  updateCategory: (id, data) => request('PATCH', `/api/categories/${id}/`, data),
-  deleteCategory: (id) => request('DELETE', `/api/categories/${id}/`),
+  createCategory: (data) => request('POST', '/api/categories', data),
+  updateCategory: (id, data) => request('PATCH', `/api/categories/${id}`, data),
+  deleteCategory: (id) => request('DELETE', `/api/categories/${id}`),
 
   // Transactions
-  getTransactions: (params) => {
-    const qs = new URLSearchParams(params).toString();
-    return request('GET', `/api/transactions/${qs ? '?' + qs : ''}`);
-  },
-  getTransaction: (id) => request('GET', `/api/transactions/${id}/`),
-  createTransaction: (data) => request('POST', '/api/transactions/', data),
-  updateTransaction: (id, data) => request('PUT', `/api/transactions/${id}/`, data),
-  deleteTransaction: (id) => request('DELETE', `/api/transactions/${id}/`),
-  getTransactionTags: () => request('GET', '/api/transactions/tags/'),
-  getTransactionPlatforms: () => request('GET', '/api/transactions/platforms/'),
-  getTransactionSummary: (params) => request('GET', `/api/transactions/summary/${qs(params)}`),
+  getTransactions: (params) => request('GET', `/api/transactions${qs(params)}`),
+  getTransaction: (id) => request('GET', `/api/transactions/${id}`),
+  createTransaction: (data) => request('POST', '/api/transactions', data),
+  updateTransaction: (id, data) => request('PUT', `/api/transactions/${id}`, data),
+  deleteTransaction: (id) => request('DELETE', `/api/transactions/${id}`),
+  getTransactionTags: () => request('GET', '/api/transactions/tags'),
+  getTransactionPlatforms: () => request('GET', '/api/transactions/platforms'),
+  getTransactionSummary: report('/api/transactions/summary'),
 
-  // Aggregates / reports (all accept the same TransactionFilterSet params).
-  getCashflow: (params) => request('GET', `/api/transactions/cashflow/${qs(params)}`),
-  getGroupTrends: (params) => request('GET', `/api/transactions/group_trends/${qs(params)}`),
-  getNetWorthHistory: (params) => request('GET', `/api/accounts/net_worth_history/${qs(params)}`),
-  getMonthReview: (params) => request('GET', `/api/transactions/month_review/${qs(params)}`),
-  getCategoryInsights: (params) => request('GET', `/api/transactions/category_insights/${qs(params)}`),
-  getBeneficiaries: () => request('GET', '/api/transactions/beneficiaries/'),
-  getPeople: () => request('GET', '/api/transactions/people/'),
-  getTagCounts: () => request('GET', '/api/transactions/tag_counts/'),
-  getTransactionsCSV: (params) => requestBlob(`/api/transactions/export/${qs(params)}`),
+  // Aggregates / reports (all accept the transaction list's filter params).
+  getCashflow: report('/api/transactions/cashflow'),
+  getGroupTrends: report('/api/transactions/group_trends'),
+  getNetWorthHistory: report('/api/accounts/net_worth_history'),
+  getMonthReview: report('/api/transactions/month_review'),
+  getCategoryInsights: report('/api/transactions/category_insights'),
+  getBeneficiaries: () => request('GET', '/api/transactions/beneficiaries'),
+  getPeople: () => request('GET', '/api/transactions/people'),
+  getTagCounts: () => request('GET', '/api/transactions/tag_counts'),
+  getTransactionsCSV: (params) => requestBlob(`/api/transactions/export${qs(params)}`),
 
   // Account aggregates.
-  getAccountBalances: () => request('GET', '/api/accounts/balances/'),
-  getAccountLedger: (id) => request('GET', `/api/accounts/${id}/ledger/`),
+  getAccountBalances: () => request('GET', '/api/accounts/balances'),
+  getAccountLedger: (id) => request('GET', `/api/accounts/${id}/ledger`),
 
-  // Receivables rollup.
-
-  // Receivables
-  updateReceivable: (id, data) => request('PATCH', `/api/receivables/${id}/`, data),
-  // Settle part or all of what one person owes (oldest first): mode is
-  // money | paid_for_me | write_off.
-  settleReceivables: (data) => request('POST', '/api/receivables/settle/', data),
+  // People: every movement of what people owe us, oldest first.
+  getReceivables: () => request('GET', '/api/receivables'),
+  // Settle part or all of what one person owes: mode is money | paid_for_me |
+  // money_sent | paid_for_them | write_off.
+  settleReceivables: (data) => request('POST', '/api/receivables/settle', data),
 
   // Account Types
-  getAccountTypes: () => request('GET', '/api/account-types/'),
-  createAccountType: (data) => request('POST', '/api/account-types/', data),
-  updateAccountType: (id, data) => request('PATCH', `/api/account-types/${id}/`, data),
-  deleteAccountType: (id) => request('DELETE', `/api/account-types/${id}/`),
+  createAccountType: (data) => request('POST', '/api/account-types', data),
+  updateAccountType: (id, data) => request('PATCH', `/api/account-types/${id}`, data),
+  deleteAccountType: (id) => request('DELETE', `/api/account-types/${id}`),
 
   // Account Sub-Types
-  createAccountSubType: (data) => request('POST', '/api/account-sub-types/', data),
-  updateAccountSubType: (id, data) => request('PATCH', `/api/account-sub-types/${id}/`, data),
-  deleteAccountSubType: (id) => request('DELETE', `/api/account-sub-types/${id}/`),
+  createAccountSubType: (data) => request('POST', '/api/account-sub-types', data),
+  updateAccountSubType: (id, data) => request('PATCH', `/api/account-sub-types/${id}`, data),
+  deleteAccountSubType: (id) => request('DELETE', `/api/account-sub-types/${id}`),
 
   // Settings (read via bootstrap; write-only here)
-  updateSetting: (key, value) => request('PUT', `/api/settings/${key}/`, { value }),
+  updateSetting: (key, value) => request('PUT', `/api/settings/${key}`, { value }),
 
   // Backups
-  listBackups: () => request('GET', '/api/backups/'),
-  createBackup: () => request('POST', '/api/backups/'),
+  listBackups: () => request('GET', '/api/backups'),
+  createBackup: () => request('POST', '/api/backups'),
 
   // Book closes
-  getBookCloses: () => request('GET', '/api/book-closes/'),
-  createBookClose: (data) => request('POST', '/api/book-closes/', data),
-  reopenBookClose: (id) => request('DELETE', `/api/book-closes/${id}/`),
+  getBookCloses: () => request('GET', '/api/book-closes'),
+  createBookClose: (data) => request('POST', '/api/book-closes', data),
+  reopenBookClose: (id) => request('DELETE', `/api/book-closes/${id}`),
 
-  // SMS
-  getSMSMessages: (params) => {
-    let qs = '';
-    if (params instanceof URLSearchParams) {
-      qs = params.toString();
-    } else if (params) {
-      qs = new URLSearchParams(params).toString();
-    }
-    return request('GET', `/api/sms/${qs ? '?' + qs : ''}`);
-  },
-  getSMSDevices: () => request('GET', '/api/sms/devices/'),
-  getSMSMessage: (id) => request('GET', `/api/sms/${id}/`),
-  confirmSMS: (id, body) => request('POST', `/api/sms/${id}/confirm/`, body),
-  linkSMS: (id, transactionId) =>
-    request('POST', `/api/sms/${id}/link/`, { transaction_id: transactionId }),
-  reparseSMS: (id) => request('POST', `/api/sms/${id}/reparse/`),
-  ignoreSMS: (id) => request('POST', `/api/sms/${id}/ignore/`),
+  // Messages: bank and wallet notifications from SMS and email.
+  getMessages: (params) => request('GET', `/api/messages${qs(params)}`),
+  getMessageOwners: () => request('GET', '/api/messages/owners'),
+  getMessage: (id) => request('GET', `/api/messages/${id}`),
+  confirmMessage: (id, body) => request('POST', `/api/messages/${id}/confirm`, body),
+  linkMessage: (id, transactionId) =>
+    request('POST', `/api/messages/${id}/link`, { transaction_id: transactionId }),
+  reparseMessage: (id) => request('POST', `/api/messages/${id}/reparse`),
+  ignoreMessage: (id) => request('POST', `/api/messages/${id}/ignore`),
   // sinceDays: number of days back to include (1 = today), or 'all'/undefined
-  // to parse every pending SMS regardless of age.
-  parsePendingSMS: (sinceDays) => request(
-    'POST', '/api/sms/parse-pending/',
-    sinceDays && sinceDays !== 'all' ? { since_days: sinceDays } : {},
+  // to parse every pending message regardless of age.
+  parsePendingMessages: (sinceDays) => request(
+    'POST', '/api/messages/parse-pending',
+    sinceDays && sinceDays !== 'all' ? { since_days: Number(sinceDays) } : {},
   ),
 
-  // Token helpers (setToken stays internal to login/register)
+  // Token helpers (setToken stays internal to login)
   getToken,
   clearToken,
 };

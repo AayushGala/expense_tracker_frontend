@@ -82,7 +82,7 @@ function AccountLedger({ account, ledger, onEntryClick }) {
         // Server ledger rows carry the transaction's notes/beneficiary; the
         // detail modal self-fetches the rest from this minimal seed.
         const label = entry.notes || otherBeneficiary(entry.beneficiary);
-        const isDebit = entry.entry_type === 'DEBIT';
+        const isDebit = entry.side === 'debit';
         const isPositive = isDebitNormal ? isDebit : !isDebit;
         const txn = {
           id: entry.transaction_id,
@@ -93,7 +93,7 @@ function AccountLedger({ account, ledger, onEntryClick }) {
 
         return (
           <button
-            key={entry.id}
+            key={entry.entry_id}
             type="button"
             onClick={() => entry.transaction_id && onEntryClick?.(txn)}
             disabled={!entry.transaction_id}

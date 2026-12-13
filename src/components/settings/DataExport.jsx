@@ -96,9 +96,8 @@ export default function DataExport() {
   async function handleExportJSON() {
     setExportBusy(true);
     try {
-      const data = await api.getAllData();
-      const payload = { exportedAt: new Date().toISOString(), ...data };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const data = await api.getExport();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
       downloadBlob(blob, `expense-tracker-export-${csvTimestamp()}.json`);
     } catch (err) {
       setBackupError(err.message);
@@ -231,7 +230,7 @@ export default function DataExport() {
             <div>
               <p className="text-[13px] font-medium text-gray-700">Full Export (JSON)</p>
               <p className="text-xs text-gray-400 mt-0.5">
-                All data: accounts, categories, transactions, entries, receivables, budgets and settings.
+                All data: account types, accounts, categories, transactions with their entries and shares, and settings.
               </p>
             </div>
             <button onClick={handleExportJSON} disabled={exportBusy} className={btnClass}>

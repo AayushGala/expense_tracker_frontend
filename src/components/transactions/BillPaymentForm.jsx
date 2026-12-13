@@ -1,6 +1,4 @@
 import { useData } from '../../context/DataContext';
-import { useOwners } from '../../hooks/useOwners';
-import Select from '../common/Select';
 import AmountInput from '../forms/AmountInput';
 import AccountPicker from '../forms/AccountPicker';
 import DateField from '../forms/DateField';
@@ -15,7 +13,6 @@ import { D, round2 } from '../../utils/money';
 
 export default function BillPaymentForm({ values, errors, dispatch, onSubmit, isEditing }) {
   const { accounts } = useData();
-  const { owners } = useOwners();
 
   const bankAccounts = accounts.filter((a) => a.type === 'asset' && a.is_active !== false);
   const liabilityAccounts = accounts.filter((a) => a.type === 'liability' && a.is_active !== false);
@@ -47,7 +44,6 @@ export default function BillPaymentForm({ values, errors, dispatch, onSubmit, is
       date: values.date,
       from_account_id: parseInt(values.from_account_id),
       to_account_id: parseInt(values.to_account_id),
-      owner: values.owner,
       platform: (values.platform ?? '').trim(),
       notes: (values.notes ?? '').trim(),
     });
@@ -85,18 +81,6 @@ export default function BillPaymentForm({ values, errors, dispatch, onSubmit, is
           error={errors.to_account_id}
           onChange={(accountId) => setField('to_account_id', accountId)}
         />
-
-        {owners.length > 0 && (
-          <div>
-            <label className={labelClass}>Owner</label>
-            <Select
-              value={values.owner}
-              onChange={(e) => setField('owner', e.target.value)}
-              options={owners.map((o) => ({ value: o, label: o }))}
-              placeholder="Unassigned"
-            />
-          </div>
-        )}
       </div>
 
       <div>

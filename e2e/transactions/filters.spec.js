@@ -3,7 +3,7 @@ import {
   resetState, getAccounts, getCategories, createExpense, getToken,
 } from '../helpers/api.js';
 
-const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8000';
+const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 
 test.beforeEach(async () => {
   await resetState();
@@ -47,9 +47,9 @@ test('?types=income URL filter shows only income rows', async ({ page }) => {
   const token = await getToken();
 
   await createExpense({ amount: '500', notes: expenseNote, accountId: hdfc.id, categoryId: groceries.id });
-  await fetch(`${API_BASE}/api/transactions/`, {
+  await fetch(`${API_BASE}/api/transactions`, {
     method: 'POST',
-    headers: { Authorization: `Token ${token}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       type: 'income', date: new Date().toISOString().slice(0, 10), amount: '50000',
       to_account_id: hdfc.id, category_id: salary.id, notes: incomeNote,

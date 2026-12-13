@@ -48,6 +48,7 @@ export default function ReimbursementForm({ values, errors, dispatch, onSubmit, 
     (a) => (a.type === 'asset' || a.type === 'liability') && a.is_active !== false,
   );
   const receivableAccounts = accounts.filter((a) => a.type === 'receivable');
+  const ownerReceivable = receivableAccounts.find((a) => a.owner && a.owner === values.owner) ?? null;
 
   const personName = (values.person_name ?? '').trim();
   const balance = personName ? balanceOf(receivables, personName) : ZERO;
@@ -119,7 +120,10 @@ export default function ReimbursementForm({ values, errors, dispatch, onSubmit, 
         date: values.date,
         ...target,
         ...(forCategory ? { category_id: forCategory } : {}),
-        owner: values.owner,
+        // No account moved money, so say whose receivable it is.
+        ...((mode === 'paid_for_me' || mode === 'write_off') && ownerReceivable
+          ? { receivable_account_id: ownerReceivable.id }
+          : {}),
         notes: (values.notes ?? '').trim(),
       });
       return;
@@ -131,7 +135,7 @@ export default function ReimbursementForm({ values, errors, dispatch, onSubmit, 
       ? 'payout'
       : 'reimbursement';
     const receivableAccount = receivableAccounts.find((a) => String(a.id) === String(values.receivable_account_id))
-      ?? receivableAccounts.find((a) => a.owner && a.owner === values.owner)
+      ?? ownerReceivable
       ?? receivableAccounts[0];
     onSubmit({
       type,
@@ -141,7 +145,6 @@ export default function ReimbursementForm({ values, errors, dispatch, onSubmit, 
       ...target,
       ...(forCategory ? { for_category_id: forCategory } : {}),
       receivable_account_id: receivableAccount.id,
-      owner: values.owner,
       platform: (values.platform ?? '').trim(),
       notes: (values.notes ?? '').trim(),
     });

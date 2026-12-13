@@ -29,7 +29,7 @@ export default function CategoryFilter({ categories, value = [], onChange, filte
 
     const childrenMap = new Map();
     for (const cat of filtered) {
-      const parentId = cat.parent ?? cat.parent_id;
+      const parentId = cat.parent_id;
       if (parentId) {
         if (!childrenMap.has(parentId)) childrenMap.set(parentId, []);
         childrenMap.get(parentId).push(cat);
@@ -43,7 +43,7 @@ export default function CategoryFilter({ categories, value = [], onChange, filte
     // Group parents by type
     const parentsByType = {};
     for (const cat of filtered) {
-      if (!cat.parent && !cat.parent_id) {
+      if (!cat.parent_id) {
         const type = cat.type || 'other';
         if (!parentsByType[type]) parentsByType[type] = [];
         parentsByType[type].push(cat);

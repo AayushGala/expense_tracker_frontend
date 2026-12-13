@@ -15,7 +15,7 @@ import { lastMonthEnd } from '../../utils/bookClose';
  * period. Only the most recent close can be reopened.
  */
 export default function BookCloseManager() {
-  const { book_closed_through, loadData } = useData();
+  const { closed_through, loadData } = useData();
   const toast = useToast();
   const [hideAmounts] = useHideAmounts();
 
@@ -77,8 +77,8 @@ export default function BookCloseManager() {
         <div className="pb-3 border-b border-gray-100">
           <h3 className="text-base font-bold text-gray-800">Close the Books</h3>
           <p className="text-[11px] text-gray-400 mt-0.5">
-            {book_closed_through
-              ? <>Books are closed through <span className="font-semibold text-gray-600">{formatDate(book_closed_through)}</span>. Transactions on or before that date are read-only.</>
+            {closed_through
+              ? <>Books are closed through <span className="font-semibold text-gray-600">{formatDate(closed_through)}</span>. Transactions on or before that date are read-only.</>
               : 'Books have never been closed — every transaction is editable.'}
           </p>
         </div>

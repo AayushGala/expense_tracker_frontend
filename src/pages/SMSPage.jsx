@@ -12,7 +12,7 @@ import SMSStatusBadge from '../components/sms/SMSStatusBadge';
 import SMSDetailDrawer from '../components/sms/SMSDetailDrawer';
 import TransactionDetail from '../components/transactions/TransactionDetail';
 import { formatDate, formatINR } from '../utils/formatters';
-import { effectiveSmsStatus } from '../utils/sms';
+import { effectiveSmsStatus, sourceLabel } from '../utils/sms';
 
 const STATUS_OPTIONS = [
   { value: 'pending',   label: 'Pending' },
@@ -32,17 +32,17 @@ const PARSE_WINDOW_LABELS = {
 
 const EMPTY_FILTERS = {
   statuses: [],     // default: show all statuses
-  devices: [],
+  owners: [],
   dateFrom: '',
   dateTo: '',
   search: '',
 };
 
-// Schema for useUrlFilters — statuses/devices are repeated params, the rest
+// Schema for useUrlFilters — statuses/owners are repeated params, the rest
 // are single-value strings.
 const FILTER_SCHEMA = {
   statuses: { array: true },
-  devices:  { array: true },
+  owners:   { array: true },
   dateFrom: {},
   dateTo:   {},
   search:   {},
@@ -59,7 +59,7 @@ export default function SMSPage() {
   // transaction modal self-fetches by id.
 
   const [smsMessages, setSmsMessages] = useState([]);
-  const [devices, setDevices] = useState([]);
+  const [owners, setOwners] = useState([]);
   // Filters are URL-backed: reload preserves them, links can be shared, and
   // browser back/forward works as expected.
   const [filters, setFilters] = useUrlFilters(FILTER_SCHEMA, EMPTY_FILTERS);
@@ -96,26 +96,26 @@ export default function SMSPage() {
     setError(null);
     const params = new URLSearchParams();
     for (const s of filters.statuses) params.append('status', s);
-    for (const d of filters.devices) params.append('device_identifier', d);
+    for (const o of filters.owners) params.append('owner', o);
     if (filters.dateFrom) params.set('date_from', filters.dateFrom);
     if (filters.dateTo)   params.set('date_to',   filters.dateTo);
     if (debouncedSearch)  params.set('search',    debouncedSearch);
     try {
-      const data = await api.getSMSMessages(params);
-      const items = Array.isArray(data) ? data : (data.results ?? []);
+      const data = await api.getMessages(params);
+      const items = data.results ?? [];
       setSmsMessages(items);
     } catch (err) {
       setError(err.message);
     } finally {
       setIsLoading(false);
     }
-  }, [filters.statuses, filters.devices, filters.dateFrom, filters.dateTo, debouncedSearch]);
+  }, [filters.statuses, filters.owners, filters.dateFrom, filters.dateTo, debouncedSearch]);
 
   useEffect(() => { fetchSms(); }, [fetchSms]);
 
   useEffect(() => {
-    api.getSMSDevices()
-      .then((data) => setDevices(Array.isArray(data) ? data : []))
+    api.getMessageOwners()
+      .then((data) => setOwners(Array.isArray(data) ? data : []))
       .catch(() => {});
   }, []);
 
@@ -131,7 +131,7 @@ export default function SMSPage() {
     setBulkBusy(true);
     setBulkResult(null);
     try {
-      const result = await api.parsePendingSMS(parseWindow);
+      const result = await api.parsePendingMessages(parseWindow);
       setBulkResult(result);
       await fetchSms();
     } catch (err) {
@@ -145,15 +145,15 @@ export default function SMSPage() {
     setSelectedSms(sms);
   }
 
-  const deviceOptions = useMemo(
-    () => devices.map((d) => ({ value: d, label: d })),
-    [devices],
+  const ownerOptions = useMemo(
+    () => owners.map((o) => ({ value: o, label: o })),
+    [owners],
   );
 
   const hasActiveFilters = useMemo(() => {
     return (
       filters.statuses.length > 0 ||
-      filters.devices.length > 0 ||
+      filters.owners.length > 0 ||
       filters.dateFrom ||
       filters.dateTo ||
       filters.search
@@ -165,9 +165,9 @@ export default function SMSPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="hidden md:block">
-          <h1 className="text-2xl font-bold text-gray-900">SMS Messages</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Messages</h1>
           <p className="text-sm text-gray-400 mt-1">
-            Review parsed messages from your phones and confirm them into transactions.
+            Review parsed bank SMS and emails and confirm them into transactions.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -221,7 +221,7 @@ export default function SMSPage() {
       {bulkResult && !bulkResult.error && (
         <div className="rounded-xl border border-accent/30 bg-accent-light/30 px-4 py-2.5 text-xs text-brand">
           {bulkResult.queued > 0
-            ? `Queued ${bulkResult.queued} SMS for parsing — refresh in a moment to see results.`
+            ? `Queued ${bulkResult.queued} messages for parsing — refresh in a moment to see results.`
             : 'No pending SMS to parse.'}
         </div>
       )}
@@ -242,13 +242,13 @@ export default function SMSPage() {
             singularLabel="status"
             className="flex-1 min-w-[calc(50%-0.375rem)] sm:min-w-[160px] sm:flex-none"
           />
-          {deviceOptions.length > 0 && (
+          {ownerOptions.length > 0 && (
             <MultiSelect
-              value={filters.devices}
-              onChange={(arr) => onFilterChange('devices', arr)}
-              options={deviceOptions}
-              placeholder="All devices"
-              singularLabel="device"
+              value={filters.owners}
+              onChange={(arr) => onFilterChange('owners', arr)}
+              options={ownerOptions}
+              placeholder="All owners"
+              singularLabel="owner"
               className="flex-1 min-w-[calc(50%-0.375rem)] sm:min-w-[150px] sm:flex-none"
             />
           )}
@@ -313,7 +313,7 @@ export default function SMSPage() {
                   <th className="py-3 pl-5 pr-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Date</th>
                   <th className="py-3 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Sender</th>
                   <th className="py-3 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Body</th>
-                  <th className="py-3 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Device</th>
+                  <th className="py-3 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Owner</th>
                   <th className="py-3 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Status</th>
                   <th className="py-3 pl-3 pr-5 text-right text-[11px] font-semibold uppercase tracking-wider text-gray-400">Amount</th>
                 </tr>
@@ -395,7 +395,7 @@ function SMSRow({ sms, onClick }) {
       <td className="py-3 pl-5 pr-3 whitespace-nowrap text-sm text-gray-700">{date}</td>
       <td className="py-3 px-3 text-sm text-gray-700 whitespace-nowrap">{sms.sender}</td>
       <td className="py-3 px-3 text-sm text-gray-600 max-w-md break-words">{bodyPreview(sms.body, 100)}</td>
-      <td className="py-3 px-3 text-xs text-gray-500 whitespace-nowrap">{sms.device_identifier || '—'}</td>
+      <td className="py-3 px-3 text-xs text-gray-500 whitespace-nowrap">{[sms.owner, sourceLabel(sms.source)].filter(Boolean).join(' · ') || '—'}</td>
       <td className="py-3 px-3"><SMSStatusBadge status={effectiveSmsStatus(sms)} /></td>
       <td className="py-3 pl-3 pr-5 text-right text-sm font-medium text-gray-700 tabular-nums whitespace-nowrap">
         {sms.parsed_amount ? formatINR(sms.parsed_amount) : '—'}
@@ -419,8 +419,8 @@ function SMSCard({ sms, onClick }) {
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-xs text-gray-400 whitespace-nowrap">{formatDate(sms.received_at)}</span>
           <span className="text-xs font-semibold text-gray-700 truncate">{sms.sender}</span>
-          {sms.device_identifier && (
-            <span className="text-[10px] text-gray-400">· {sms.device_identifier}</span>
+          {(sms.owner || sms.source) && (
+            <span className="text-[10px] text-gray-400">· {[sms.owner, sourceLabel(sms.source)].filter(Boolean).join(' · ')}</span>
           )}
         </div>
         <SMSStatusBadge status={effectiveSmsStatus(sms)} />

@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { resetState, getAccounts, getCategories, getToken } from '../helpers/api.js';
 
-const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8000';
+const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 
 async function createExpense(token, { amount, notes, accountId, categoryId }) {
-  const res = await fetch(`${API_BASE}/api/transactions/`, {
+  const res = await fetch(`${API_BASE}/api/transactions`, {
     method: 'POST',
     headers: {
-      Authorization: `Token ${token}`,
+      Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
@@ -52,11 +52,11 @@ test('edit an existing transaction via the UI', async ({ page }) => {
   await expect(page.getByText(/transaction updated/i)).toBeVisible({ timeout: 15_000 });
 
   // Re-fetch and assert the amount changed.
-  const res = await fetch(`${API_BASE}/api/transactions/${txn.id}/`, {
-    headers: { Authorization: `Token ${token}` },
+  const res = await fetch(`${API_BASE}/api/transactions/${txn.id}`, {
+    headers: { Authorization: `Bearer ${token}` },
   });
   const updated = await res.json();
-  const credit = updated.entries.find((e) => e.entry_type === 'CREDIT');
+  const credit = updated.entries.find((e) => e.side === 'credit');
   expect(Number(credit.amount)).toBe(999);
 });
 
@@ -108,8 +108,8 @@ test('delete a transaction via the UI', async ({ page }) => {
   await expect(page.getByRole('table').getByText(note)).toBeHidden();
 
   // Verify gone server-side too.
-  const res = await fetch(`${API_BASE}/api/transactions/${txn.id}/`, {
-    headers: { Authorization: `Token ${token}` },
+  const res = await fetch(`${API_BASE}/api/transactions/${txn.id}`, {
+    headers: { Authorization: `Bearer ${token}` },
   });
   expect(res.status).toBe(404);
 });

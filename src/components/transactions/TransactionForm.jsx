@@ -22,43 +22,38 @@ import {
 } from './transactionFormReducer';
 import { isDateClosed } from '../../utils/bookClose';
 import { makePersonId } from './PeopleList';
+import { joinTags, splitTags } from '../../utils/tags';
 
 const PREDEFINED_BENEFICIARIES = ['self', 'family'];
 
-// The detail endpoint returns entries with `account`/`category` FK ids and the
-// transaction with `category`; the form helpers below expect the in-app
-// `account_id`/`category_id` shape, so normalize once here.
+// The form keeps tags as comma-separated text.
 function normalizeDetail(detail) {
   if (!detail) return null;
-  return {
-    ...detail,
-    category_id: detail.category_id ?? detail.category ?? null,
-    entries: (detail.entries ?? []).map((e) => ({
-      ...e,
-      account_id: e.account ?? e.account_id ?? null,
-      category_id: e.category ?? e.category_id ?? null,
-      transaction_id: e.transaction ?? e.transaction_id,
-    })),
-  };
+  return { ...detail, tags: joinTags(detail.tags) };
+}
+
+// What the API takes: tags as a list; the owner is never sent (the server
+// derives it from the accounts).
+function toApiPayload(data) {
+  const { owner: _owner, ...rest } = data;
+  return 'tags' in rest ? { ...rest, tags: splitTags(rest.tags) } : rest;
 }
 
 // Transaction rows hold type/date/notes only; amounts and account refs live
-// in the Entry rows. This rebuilds the form-shaped object for edit mode.
-function buildInitialData(transaction, entries, accounts, receivables) {
+// in the entries. This rebuilds the form-shaped object for edit mode.
+function buildInitialData(transaction, accounts) {
   if (!transaction) return null;
 
-  const txnEntries = entries.filter((e) => e.transaction_id === transaction.id);
-  const txnReceivables = (receivables ?? []).filter(
-    (r) => r.transaction === transaction.id || r.transaction_id === transaction.id,
-  );
+  const txnEntries = transaction.entries ?? [];
+  const txnShares = transaction.shares ?? [];
 
   const accountEntries = txnEntries.filter((e) => e.account_id != null);
   const categoryEntries = txnEntries.filter((e) => e.category_id != null);
 
-  const debitAccountEntry = accountEntries.find((e) => e.entry_type === 'DEBIT');
-  const creditAccountEntry = accountEntries.find((e) => e.entry_type === 'CREDIT');
-  const debitCategoryEntry = categoryEntries.find((e) => e.entry_type === 'DEBIT');
-  const creditCategoryEntry = categoryEntries.find((e) => e.entry_type === 'CREDIT');
+  const debitAccountEntry = accountEntries.find((e) => e.side === 'debit');
+  const creditAccountEntry = accountEntries.find((e) => e.side === 'credit');
+  const debitCategoryEntry = categoryEntries.find((e) => e.side === 'debit');
+  const creditCategoryEntry = categoryEntries.find((e) => e.side === 'credit');
 
   const amount = txnEntries[0]?.amount ?? '';
 
@@ -76,7 +71,7 @@ function buildInitialData(transaction, entries, accounts, receivables) {
         ...base,
         to_account_id: debitAccountEntry?.account_id ?? '',
         category_id: transaction.category_id ?? creditCategoryEntry?.category_id ?? '',
-        source_transaction_id: transaction.source_transaction ?? null,
+        source_transaction_id: transaction.source_transaction_id ?? null,
       };
     case 'transfer': {
       // Fee: an expense DEBIT, the destination gets the amount. Bonus: an
@@ -116,7 +111,7 @@ function buildInitialData(transaction, entries, accounts, receivables) {
         category_id: transaction.category_id ?? debitCategoryEntry?.category_id ?? '',
         total_amount: totalAmount,
         my_share: myShare,
-        receivables: txnReceivables,
+        shares: txnShares,
       };
     }
     case 'reimbursement':
@@ -131,7 +126,7 @@ function buildInitialData(transaction, entries, accounts, receivables) {
         ...base,
         type: 'reimbursement',
         settle_type: transaction.type,
-        person_name: txnReceivables[0]?.person_name ?? '',
+        person_name: transaction.person_name || txnShares[0]?.person_name || '',
         receivable_account_id: receivableEntry?.account_id ?? '',
         amount: receivableEntry?.amount ?? amount,
       };
@@ -219,13 +214,13 @@ function valuesFromInitialData(initialData) {
     v.custom_my_share = String(initialData.my_share);
     v.my_share_type = 'custom';
   }
-  if (Array.isArray(initialData.receivables) && initialData.receivables.length > 0) {
-    v.other_people = initialData.receivables.map((r) => ({
+  if (Array.isArray(initialData.shares) && initialData.shares.length > 0) {
+    v.other_people = initialData.shares.map((r) => ({
       id: makePersonId(),
       name: r.person_name ?? '',
       amount: String(r.amount ?? ''),
     }));
-    v.total_people = String(initialData.receivables.length + 1);
+    v.total_people = String(initialData.shares.length + 1);
   }
 
   return v;
@@ -251,7 +246,7 @@ export default function TransactionForm() {
   }
   const {
     accounts, categories, isLoading: dataLoading,
-    addTransaction, invalidate, updateTransaction, book_closed_through,
+    addTransaction, invalidate, updateTransaction, closed_through,
   } = useData();
   const { getAccountOwner } = useOwners();
   const toast = useToast();
@@ -268,12 +263,12 @@ export default function TransactionForm() {
   const editDetail = useMemo(() => normalizeDetail(editDetailRaw), [editDetailRaw]);
   const refundDetail = useMemo(() => normalizeDetail(refundDetailRaw), [refundDetailRaw]);
 
-  // SMS isn't in DataContext (list can grow large); fetched on demand here.
+  // Messages aren't in DataContext (the list can grow large); fetched on demand.
   const [fromSms, setFromSms] = useState(null);
   useEffect(() => {
     if (!fromSmsId) return;
     let cancelled = false;
-    api.getSMSMessage(fromSmsId)
+    api.getMessage(fromSmsId)
       .then((data) => { if (!cancelled) setFromSms(data); })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -281,7 +276,7 @@ export default function TransactionForm() {
 
   const editInitialData = useMemo(() => {
     if (!editDetail) return null;
-    return buildInitialData(editDetail, editDetail.entries, accounts, editDetail.receivables);
+    return buildInitialData(editDetail, accounts);
   }, [editDetail, accounts]);
 
   const refundInitialData = useMemo(() => {
@@ -290,7 +285,7 @@ export default function TransactionForm() {
     if (!refundCategory) return null;
 
     const creditEntry = (refundDetail.entries ?? []).find(
-      (e) => e.entry_type === 'CREDIT' && e.account_id,
+      (e) => e.side === 'credit' && e.account_id,
     );
 
     return {
@@ -328,20 +323,20 @@ export default function TransactionForm() {
       type: txnType,
       date: fromSms.parsed_date ?? new Date().toISOString().slice(0, 10),
       amount: fromSms.parsed_amount ?? '',
-      category_id: fromSms.parsed_category ?? '',
+      category_id: fromSms.parsed_category_id ?? '',
       beneficiary: '',
       notes: fromSms.body ?? '',
     };
-    // parsed_account is the SOURCE side for debits and the DESTINATION side
-    // for credits (where the money lands). For types that move money between
-    // accounts (transfer/bill_payment/investment), parsed_to_account is the
-    // explicit destination.
+    // parsed_account_id is the SOURCE side for debits and the DESTINATION
+    // side for credits (where the money lands). For types that move money
+    // between accounts (transfer/bill_payment/investment),
+    // parsed_to_account_id is the explicit destination.
     if (txnType === 'income') {
-      base.to_account_id = fromSms.parsed_account ?? '';
+      base.to_account_id = fromSms.parsed_to_account_id ?? fromSms.parsed_account_id ?? '';
     } else {
-      base.from_account_id = fromSms.parsed_account ?? '';
-      if (fromSms.parsed_to_account) {
-        base.to_account_id = fromSms.parsed_to_account;
+      base.from_account_id = fromSms.parsed_account_id ?? '';
+      if (fromSms.parsed_to_account_id) {
+        base.to_account_id = fromSms.parsed_to_account_id;
       }
     }
     return base;
@@ -409,10 +404,10 @@ export default function TransactionForm() {
     if (state.submitting) return;
     dispatch({ type: 'SUBMITTING', value: true });
 
-    // Backend links and confirms the SMS when sms_id is present.
-    const payload = fromSmsId
-      ? { ...transactionData, sms_id: parseInt(fromSmsId, 10) }
-      : transactionData;
+    // The server links and confirms the message when message_id is present.
+    const payload = toApiPayload(fromSmsId && !isEditing
+      ? { ...transactionData, message_id: parseInt(fromSmsId, 10) }
+      : transactionData);
 
     try {
       if (isEditing) {
@@ -468,14 +463,14 @@ export default function TransactionForm() {
 
   // Closed books: the server would reject the save anyway — say so up front
   // instead of letting the user fill in a doomed form.
-  if (isEditing && editDetailRaw && isDateClosed(editDetailRaw.date, book_closed_through)) {
+  if (isEditing && editDetailRaw && isDateClosed(editDetailRaw.date, closed_through)) {
     return (
       <div className="max-w-2xl mx-auto py-16">
         <Card className="p-8 text-center">
           <p className="text-3xl mb-3">🔒</p>
           <h2 className="text-lg font-bold text-gray-800">This transaction is in closed books</h2>
           <p className="mt-2 text-sm text-gray-500">
-            Books are closed through <span className="font-semibold">{book_closed_through}</span>, so this
+            Books are closed through <span className="font-semibold">{closed_through}</span>, so this
             transaction ({editDetailRaw.date}) is read-only. Record a correction as a new transaction
             in the open period, or reopen the books from Settings → Book Closing.
           </p>

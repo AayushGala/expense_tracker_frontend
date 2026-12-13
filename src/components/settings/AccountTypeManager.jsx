@@ -122,7 +122,7 @@ function AccountTypeSection({ accountType, onEditType, onDeleteType, onAddSubTyp
     if (!trimmedLabel) { setSubError('Name is required.'); return; }
     setSubError('');
     setSubAdding(true);
-    await onAddSubType({ name: toKey(trimmedLabel), label: trimmedLabel, account_type: accountType.id });
+    await onAddSubType({ name: toKey(trimmedLabel), label: trimmedLabel, account_type_id: accountType.id });
     setNewSubLabel('');
     setSubAdding(false);
     setAddingSubType(false);

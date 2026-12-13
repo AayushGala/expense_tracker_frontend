@@ -55,17 +55,17 @@ test('create a split_expense via the UI and verify receivables', async ({ page }
   // The detail modal should mention both names; verify via API to keep
   // this independent of modal markup.
   const apiList = await fetch(
-    `${process.env.E2E_API_BASE || 'http://localhost:8000'}/api/transactions/?search=${encodeURIComponent(uniqueNote)}`,
+    `${process.env.E2E_API_BASE || 'http://localhost:8010'}/api/transactions?search=${encodeURIComponent(uniqueNote)}`,
     { headers: await authHeaders() },
   ).then((r) => r.json());
   const txnId = (apiList.results ?? apiList)[0].id;
   const txn = await getTransaction(txnId);
-  const names = (txn.receivables ?? []).map((r) => r.person_name).sort();
+  const names = (txn.shares ?? []).map((r) => r.person_name).sort();
   expect(names).toEqual(['Priya', 'Rahul']);
 });
 
 async function authHeaders() {
   const { getToken } = await import('../helpers/api.js');
   const token = await getToken();
-  return { Authorization: `Token ${token}` };
+  return { Authorization: `Bearer ${token}` };
 }

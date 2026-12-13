@@ -15,7 +15,7 @@ export function useSmsReviewCount() {
   const { data } = useApiResource(() => {
     const params = new URLSearchParams({ page_size: '1', date_from: windowDateFrom(SMS_REVIEW_WINDOW) });
     for (const s of TO_REVIEW_STATUSES) params.append('status', s);
-    return api.getSMSMessages(params);
+    return api.getMessages(params);
   }, [dataVersion ?? 0]);
   return data?.count ?? 0;
 }

@@ -15,10 +15,10 @@ export function accountOption(a) {
  */
 export function categoryOptions(categories) {
   // Separate parents and children
-  const parents = categories.filter((c) => !c.parent && !c.parent_id);
+  const parents = categories.filter((c) => !c.parent_id);
   const childrenMap = new Map();
   for (const cat of categories) {
-    const parentId = cat.parent ?? cat.parent_id;
+    const parentId = cat.parent_id;
     if (parentId) {
       if (!childrenMap.has(parentId)) childrenMap.set(parentId, []);
       childrenMap.get(parentId).push(cat);

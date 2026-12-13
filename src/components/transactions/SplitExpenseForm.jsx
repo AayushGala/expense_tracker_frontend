@@ -100,12 +100,11 @@ export default function SplitExpenseForm({ values, errors, dispatch, onSubmit, i
       from_account_id: parseInt(values.from_account_id),
       category_id: parseInt(values.category_id),
       receivable_account_id: receivableAccount.id,
-      owner: values.owner,
       platform: (values.platform ?? '').trim(),
       notes: (values.notes ?? '').trim(),
-      receivables: (values.other_people ?? []).map((person) => ({
+      shares: (values.other_people ?? []).map((person) => ({
         person_name: person.name.trim(),
-        amount_owed: round2(D(person.amount)).toString(),
+        amount: round2(D(person.amount)).toString(),
       })),
     });
   }

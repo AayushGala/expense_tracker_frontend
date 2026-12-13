@@ -18,7 +18,7 @@ export default function TransactionDetail({
 }) {
   const navigate = useNavigate();
   const toast = useToast();
-  const { accounts, categories, deleteTransaction, dataVersion, book_closed_through } = useData();
+  const { accounts, categories, deleteTransaction, dataVersion, closed_through } = useData();
 
   // Self-fetch the full detail (entries + refund chain + source) instead of
   // reading the global in-memory transactions/entries arrays.
@@ -68,13 +68,13 @@ export default function TransactionDetail({
     onClose();
   }
 
-  const sourceTxn = detail?.source_transaction_detail ?? null;
+  const sourceTxn = detail?.source ?? null;
 
   // Transactions in a closed period are read-only — the server enforces it;
   // the UI hides the mutations. Refunds stay available (they're new
   // transactions in the open period).
   const txnDate = detail?.date ?? transaction.date;
-  const inClosedBooks = isDateClosed(txnDate, book_closed_through);
+  const inClosedBooks = isDateClosed(txnDate, closed_through);
 
   function handleOpenSource() {
     if (!sourceTxn) return;
@@ -96,9 +96,9 @@ export default function TransactionDetail({
   }
 
   // Refund chain comes from the detail endpoint (income txns whose
-  // source_transaction points at this one), newest first.
+  // source_transaction_id points at this one), newest first.
   const linkedRefunds = useMemo(() => {
-    return [...(detail?.linked_refunds ?? [])].sort(
+    return [...(detail?.refunds ?? [])].sort(
       (a, b) => new Date(b.date) - new Date(a.date)
     );
   }, [detail]);
@@ -112,7 +112,7 @@ export default function TransactionDetail({
   const {
     type, amount, date, notes, beneficiary, platform, tags, created_at,
   } = t;
-  const category_id = t.category_id ?? t.category ?? null;
+  const category_id = t.category_id ?? null;
   const categoryName = t.category_name ?? transaction.category_name;
 
   // useTransactions enriches transactions with `amount`; callers from other
@@ -120,16 +120,16 @@ export default function TransactionDetail({
   // Fall back to summing entries (debits == credits for a balanced txn).
   const displayAmount = useMemo(() => {
     if (amount != null && amount !== '') return D(amount);
-    const debits = sum(entries.filter((e) => e.entry_type === 'DEBIT').map((e) => e.amount));
-    const credits = sum(entries.filter((e) => e.entry_type === 'CREDIT').map((e) => e.amount));
+    const debits = sum(entries.filter((e) => e.side === 'debit').map((e) => e.amount));
+    const credits = sum(entries.filter((e) => e.side === 'credit').map((e) => e.amount));
     return debits.gt(credits) ? debits : credits;
   }, [amount, entries]);
 
   // Account info lives in entries; transaction model doesn't store it.
   const accountIds = new Set(accounts.map((a) => a.id));
   const accountEntries = entries.filter((e) => e.account_id != null);
-  const debitAccount = accountEntries.find((e) => e.entry_type === 'DEBIT');
-  const creditAccount = accountEntries.find((e) => e.entry_type === 'CREDIT');
+  const debitAccount = accountEntries.find((e) => e.side === 'debit');
+  const creditAccount = accountEntries.find((e) => e.side === 'credit');
 
   let fromName = null;
   let toName = null;
@@ -143,9 +143,9 @@ export default function TransactionDetail({
   }
 
   // Money with a person: whose balance it moved (list rows carry
-  // person_name; the fetched detail carries its receivable rows).
+  // person_name; the fetched detail carries its shares).
   const personName = (type === 'reimbursement' || type === 'payout')
-    ? (t.person_name ?? t.receivables?.[0]?.person_name ?? transaction.person_name)
+    ? (t.person_name || t.shares?.[0]?.person_name || transaction.person_name)
     : null;
 
   const detailRows = [
@@ -249,10 +249,10 @@ export default function TransactionDetail({
                       {resolveEntryName(entry)}
                     </td>
                     <td className="px-4 py-2.5 text-right tabular-nums text-accent font-medium">
-                      {entry.entry_type === 'DEBIT' ? formatINR(entry.amount) : '—'}
+                      {entry.side === 'debit' ? formatINR(entry.amount) : '—'}
                     </td>
                     <td className="px-4 py-2.5 text-right tabular-nums text-gray-800 font-medium">
-                      {entry.entry_type === 'CREDIT' ? formatINR(entry.amount) : '—'}
+                      {entry.side === 'credit' ? formatINR(entry.amount) : '—'}
                     </td>
                   </tr>
                 ))}
@@ -315,7 +315,7 @@ export default function TransactionDetail({
       </div>
       {inClosedBooks && (
         <p className="text-[11px] text-gray-400 text-center">
-          🔒 In closed books (through {formatDate(book_closed_through)}) — record corrections as new transactions.
+          🔒 In closed books (through {formatDate(closed_through)}) — record corrections as new transactions.
         </p>
       )}
     </div>

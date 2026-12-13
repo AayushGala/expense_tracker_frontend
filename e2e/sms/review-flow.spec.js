@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import {
   resetState,
   postSMS,
-  patchSMS,
+  fakeParse,
   getAccounts,
   getCategories,
   createExpense,
@@ -18,13 +18,13 @@ async function seedParsedSMS({ amount, accountId, categoryId, body, sender = 'AD
     body,
     receivedAt: new Date().toISOString(),
   });
-  await patchSMS(sms.id, {
+  await fakeParse(sms.id, {
     status: 'parsed',
     parsed_amount: String(amount),
     parsed_direction: 'debit',
     parsed_type: 'expense',
-    parsed_account: accountId,
-    parsed_category: categoryId,
+    parsed_account_id: accountId,
+    parsed_category_id: categoryId,
     parsed_date: today(),
   });
   return sms;
@@ -34,7 +34,7 @@ let hdfc, otherAccount, groceries;
 
 test.beforeEach(async () => {
   await resetState();
-  const accounts = (await getAccounts()).filter((a) => !/receivable/i.test(a.type_name ?? ''));
+  const accounts = (await getAccounts()).filter((a) => a.type !== 'receivable');
   [hdfc, otherAccount] = accounts;
   groceries = (await getCategories()).find((c) => c.type === 'expense');
 });

@@ -5,7 +5,7 @@ import {
 } from '../helpers/api.js';
 import { pickFromDropdown } from '../helpers/ui.js';
 
-const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8000';
+const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 
 test.beforeEach(async () => {
   await resetState();
@@ -20,7 +20,7 @@ async function setup() {
     hdfc: accounts.find((a) => a.name === 'HDFC Savings'),
     cash: accounts.find((a) => a.name === 'Cash'),
     icici: accounts.find((a) => a.name === 'ICICI Credit Card'),
-    receivableAcct: accounts.find((a) => a.type_name === 'Receivable'),
+    receivableAcct: accounts.find((a) => a.type === 'receivable'),
     groceries: categories.find((c) => c.name === 'Groceries'),
     salary: categories.find((c) => c.name === 'Salary'),
     surcharges: categories.find((c) => c.name === 'Surcharges'),
@@ -33,12 +33,12 @@ test('split_expense → expense clears orphan receivables', async ({ page }) => 
     totalAmount: '900', myShare: '300',
     accountId: hdfc.id, categoryId: groceries.id,
     receivableAccountId: receivableAcct.id,
-    receivables: [
-      { person_name: 'Rahul', amount_owed: '300' },
-      { person_name: 'Priya', amount_owed: '300' },
+    shares: [
+      { person_name: 'Rahul', amount: '300' },
+      { person_name: 'Priya', amount: '300' },
     ],
   });
-  expect((await getTransaction(split.id)).receivables.length).toBe(2);
+  expect((await getTransaction(split.id)).shares.length).toBe(2);
 
   await page.goto(`/transactions/${split.id}/edit`);
   await page.getByRole('button', { name: 'Expense', exact: true }).click();
@@ -50,7 +50,7 @@ test('split_expense → expense clears orphan receivables', async ({ page }) => 
   await expect(page.getByText(/transaction updated/i)).toBeVisible({ timeout: 15_000 });
   const updated = await getTransaction(split.id);
   expect(updated.type).toBe('expense');
-  expect(updated.receivables.length).toBe(0);
+  expect(updated.shares.length).toBe(0);
 });
 
 test('split_expense → transfer clears orphan receivables', async ({ page }) => {
@@ -59,7 +59,7 @@ test('split_expense → transfer clears orphan receivables', async ({ page }) =>
     totalAmount: '1200', myShare: '400',
     accountId: hdfc.id, categoryId: groceries.id,
     receivableAccountId: receivableAcct.id,
-    receivables: [{ person_name: 'Anjali', amount_owed: '800' }],
+    shares: [{ person_name: 'Anjali', amount: '800' }],
   });
 
   await page.goto(`/transactions/${split.id}/edit`);
@@ -76,15 +76,15 @@ test('split_expense → transfer clears orphan receivables', async ({ page }) =>
   await expect(page.getByText(/transaction updated/i)).toBeVisible({ timeout: 15_000 });
   const updated = await getTransaction(split.id);
   expect(updated.type).toBe('transfer');
-  expect(updated.receivables.length).toBe(0);
+  expect(updated.shares.length).toBe(0);
 });
 
 test('transfer-with-fee → transfer-no-fee drops the fee entry', async ({ page }) => {
   const { hdfc, cash, surcharges } = await setup();
   const token = await getToken();
-  const res = await fetch(`${API_BASE}/api/transactions/`, {
+  const res = await fetch(`${API_BASE}/api/transactions`, {
     method: 'POST',
-    headers: { Authorization: `Token ${token}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       type: 'transfer', date: new Date().toISOString().slice(0, 10), amount: '1000',
       from_account_id: hdfc.id, to_account_id: cash.id,
@@ -129,6 +129,6 @@ test('expense → income (user correction)', async ({ page }) => {
   const updated = await getTransaction(expense.id);
   expect(updated.type).toBe('income');
   // The bank account should now be the destination (debit) of the income.
-  const debit = updated.entries.find((e) => e.entry_type === 'DEBIT' && e.account);
-  expect(debit.account).toBe(hdfc.id);
+  const debit = updated.entries.find((e) => e.side === 'debit' && e.account_id);
+  expect(debit.account_id).toBe(hdfc.id);
 });

@@ -5,8 +5,7 @@ import AccountManager from './AccountManager';
 import {
   MOCK_ACCOUNT_TYPES,
   MOCK_ACCOUNTS,
-  MOCK_ALL_DATA,
-  MOCK_PAGINATED_ACCOUNT_TYPES,
+  MOCK_BOOTSTRAP,
   createMockApi,
 } from '../../test/helpers';
 
@@ -56,9 +55,9 @@ describe('AccountManager', () => {
     });
   });
 
-  it('renders without crashing when accountTypes API returns paginated data', async () => {
+  it('renders without crashing when there are no account types', async () => {
     mockApi = createMockApi({
-      getAccountTypes: vi.fn().mockResolvedValue(MOCK_PAGINATED_ACCOUNT_TYPES),
+      getBootstrapData: vi.fn().mockResolvedValue({ ...MOCK_BOOTSTRAP, account_types: [] }),
     });
 
     renderAccountManager();
@@ -68,23 +67,11 @@ describe('AccountManager', () => {
     });
   });
 
-  it('renders without crashing when accountTypes is empty', async () => {
-    mockApi = createMockApi({
-      getAccountTypes: vi.fn().mockResolvedValue([]),
-    });
-
-    renderAccountManager();
-
-    await waitFor(() => {
-      expect(screen.getByText('Add Account')).toBeInTheDocument();
-    });
-  });
-
-  it('does not crash when accountTypes API fails', async () => {
+  it('does not crash when loading fails', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     mockApi = createMockApi({
-      getAccountTypes: vi.fn().mockRejectedValue(new Error('fail')),
+      getBootstrapData: vi.fn().mockRejectedValue(new Error('fail')),
     });
 
     renderAccountManager();
@@ -107,7 +94,7 @@ describe('AccountManager', () => {
 
   it('shows "No accounts yet" when there are no accounts in a group', async () => {
     mockApi = createMockApi({
-      getBootstrapData: vi.fn().mockResolvedValue({ ...MOCK_ALL_DATA, accounts: [] }),
+      getBootstrapData: vi.fn().mockResolvedValue({ ...MOCK_BOOTSTRAP, accounts: [] }),
     });
 
     renderAccountManager();

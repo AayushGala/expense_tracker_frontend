@@ -29,10 +29,10 @@ describe('balanceOf', () => {
 describe('groupByPerson order', () => {
   it('orders same-day movements by transaction, so an edit keeps its place', () => {
     const [p] = groupByPerson([
-      { id: 9, transaction: 2, person_name: 'A', amount: '250', transaction_date: '2026-10-11' },
-      { id: 3, transaction: 5, person_name: 'A', amount: '100', transaction_date: '2026-10-11' },
+      { id: 9, transaction_id: 2, person_name: 'A', amount: '250', transaction_date: '2026-10-11' },
+      { id: 3, transaction_id: 5, person_name: 'A', amount: '100', transaction_date: '2026-10-11' },
     ]);
-    expect(p.items.map((i) => i.transaction)).toEqual([2, 5]);
+    expect(p.items.map((i) => i.transaction_id)).toEqual([2, 5]);
   });
 });
 

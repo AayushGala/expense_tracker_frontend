@@ -1,6 +1,4 @@
 import { useData } from '../../context/DataContext';
-import { useOwners } from '../../hooks/useOwners';
-import Select from '../common/Select';
 import AmountInput from '../forms/AmountInput';
 import AccountPicker from '../forms/AccountPicker';
 import CategoryPicker from '../forms/CategoryPicker';
@@ -19,7 +17,6 @@ import { D, round2 } from '../../utils/money';
 // Refund handling lives in useRefundMode + <RefundFields>.
 export default function IncomeForm({ values, errors, dispatch, onSubmit, isEditing }) {
   const { accounts, categories } = useData();
-  const { owners } = useOwners();
 
   const receivingAccounts = accounts.filter(
     (a) => (a.type === 'asset' || a.type === 'liability') && a.is_active !== false,
@@ -59,7 +56,6 @@ export default function IncomeForm({ values, errors, dispatch, onSubmit, isEditi
       date: values.date,
       to_account_id: parseInt(values.to_account_id),
       category_id: parseInt(values.category_id),
-      owner: values.owner,
       platform: (values.platform ?? '').trim(),
       notes: (values.notes ?? '').trim(),
       beneficiary: values.beneficiary ?? '',
@@ -67,7 +63,7 @@ export default function IncomeForm({ values, errors, dispatch, onSubmit, isEditi
     };
 
     if (values.source_transaction_id) {
-      payload.source_transaction_id = values.source_transaction_id;
+      payload.source_transaction_id = Number(values.source_transaction_id);
     }
 
     onSubmit(payload);
@@ -97,34 +93,13 @@ export default function IncomeForm({ values, errors, dispatch, onSubmit, isEditi
         />
       </div>
 
-      {owners.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <CategoryPicker
-            value={values.category_id}
-            onChange={(v) => setField('category_id', v)}
-            categories={incomeCategories}
-            label="Income Category"
-            error={errors.category_id}
-          />
-          <div>
-            <label className={labelClass}>Owner</label>
-            <Select
-              value={values.owner}
-              onChange={(e) => setField('owner', e.target.value)}
-              options={owners.map((o) => ({ value: o, label: o }))}
-              placeholder="Unassigned"
-            />
-          </div>
-        </div>
-      ) : (
-        <CategoryPicker
-          value={values.category_id}
-          onChange={(v) => setField('category_id', v)}
-          categories={incomeCategories}
-          label="Income Category"
-          error={errors.category_id}
-        />
-      )}
+      <CategoryPicker
+        value={values.category_id}
+        onChange={(v) => setField('category_id', v)}
+        categories={incomeCategories}
+        label="Income Category"
+        error={errors.category_id}
+      />
 
       {isRefundMode && (
         <RefundFields

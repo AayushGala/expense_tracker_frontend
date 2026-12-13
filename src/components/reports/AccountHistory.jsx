@@ -50,9 +50,9 @@ export default function AccountHistory({ owners = [] }) {
     { skip: !selectedAccountId },
   );
 
-  // Server returns running_balance (snake); the chart/table expect runningBalance.
+  // Server returns running_balance as a decimal string; the chart needs a number.
   const ledger = useMemo(
-    () => (ledgerData?.entries ?? []).map((e) => ({ ...e, runningBalance: e.running_balance })),
+    () => (ledgerData?.entries ?? []).map((e) => ({ ...e, runningBalance: Number(e.running_balance) })),
     [ledgerData]
   );
 

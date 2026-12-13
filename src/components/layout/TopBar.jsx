@@ -19,7 +19,7 @@ function getPageTitle(pathname) {
 export default function TopBar() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { logout } = useAuth();
   const [showUserMenu, setShowUserMenu] = useState(false);
 
   const title = getPageTitle(pathname);
@@ -71,9 +71,10 @@ export default function TopBar() {
               onClick={() => setShowUserMenu(!showUserMenu)}
               className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border-2 border-gray-200 bg-accent-light transition-colors hover:border-accent"
             >
-              <span className="text-xs font-bold text-brand">
-                {user?.username?.charAt(0)?.toUpperCase() ?? '?'}
-              </span>
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 10.5L12 3l9 7.5" />
+                <path d="M5 9.5V21h14V9.5" />
+              </svg>
             </button>
 
             {/* Dropdown */}
@@ -82,7 +83,7 @@ export default function TopBar() {
                 <div className="fixed inset-0 z-40" onClick={() => setShowUserMenu(false)} />
                 <div className="absolute right-0 top-full mt-2 z-50 w-56 rounded-xl border border-gray-200 bg-white p-2 shadow-lg">
                   <div className="px-3 py-2 border-b border-gray-100 mb-1">
-                    <p className="text-sm font-semibold text-gray-900 truncate">{user?.username}</p>
+                    <p className="text-sm font-semibold text-gray-900 truncate">Household</p>
                   </div>
                   <button
                     onClick={() => { setShowUserMenu(false); logout(); }}

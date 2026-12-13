@@ -1,12 +1,12 @@
 import { test, expect } from '@playwright/test';
 import { getToken } from '../helpers/api.js';
 
-const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8000';
+const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 
 async function backupCount() {
   const token = await getToken();
-  const res = await fetch(`${API_BASE}/api/backups/`, {
-    headers: { Authorization: `Token ${token}` },
+  const res = await fetch(`${API_BASE}/api/backups`, {
+    headers: { Authorization: `Bearer ${token}` },
   });
   const items = await res.json();
   return Array.isArray(items) ? items.length : 0;

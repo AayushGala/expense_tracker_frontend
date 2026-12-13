@@ -1,36 +1,20 @@
 import { test, expect } from '@playwright/test';
-import { resetState, getToken } from '../helpers/api.js';
-
-const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8000';
+import { resetState, postSMS, fakeParse, getMessage } from '../helpers/api.js';
 
 test.beforeEach(async () => {
   await resetState();
 });
 
 test('Reparse button reruns the pipeline and shows a toast', async ({ page }) => {
-  const token = await getToken();
   const stamp = Date.now();
   const body = `e2e reparse ${stamp}`;
 
-  // Receive → patch to look like a previously-parsed SMS.
-  const seedRes = await fetch(`${API_BASE}/api/sms/`, {
-    method: 'POST',
-    headers: { Authorization: `Token ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      sender: 'AD-HDFCBK', body,
-      received_at: new Date().toISOString(),
-      device_identifier: 'phone1',
-    }),
-  });
-  const sms = await seedRes.json();
-  await fetch(`${API_BASE}/api/sms/${sms.id}/`, {
-    method: 'PATCH',
-    headers: { Authorization: `Token ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      status: 'parsed',
-      parsed_amount: '500.00',
-      parsed_direction: 'debit',
-    }),
+  // Receive → make it look like a previously-parsed message.
+  const sms = await postSMS({ sender: 'AD-HDFCBK', body, receivedAt: new Date().toISOString() });
+  await fakeParse(sms.id, {
+    status: 'parsed',
+    parsed_amount: '500.00',
+    parsed_direction: 'debit',
   });
 
   await page.goto('/sms');
@@ -38,26 +22,15 @@ test('Reparse button reruns the pipeline and shows a toast', async ({ page }) =>
 
   // Drawer opens. Click Reparse.
   await page.getByRole('button', { name: /reparse/i }).click();
-  await expect(page.getByText(/sms reparsed/i)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/queued for parsing/i)).toBeVisible({ timeout: 15_000 });
 
-  // After reparse, parsed_amount is wiped and re-populated only if the LLM
-  // hits. Different LLM outcomes (failed when disabled, ignored when the
-  // body is non-transactional, parsed when the body looks real) are all
-  // valid — the cross-cutting invariant is that *some* end-state was reached
-  // and the parsed_amount no longer matches the seeded value.
-  await expect.poll(async () => {
-    const res = await fetch(`${API_BASE}/api/sms/${sms.id}/`, {
-      headers: { Authorization: `Token ${token}` },
-    }).then((r) => r.json());
-    return res.status;
-  }, { timeout: 15_000 }).not.toBe('pending');
+  // Reparse clears the old parse and queues the message; with the LLM off in
+  // e2e it ends up failed. Any end state is fine as long as the seeded parse
+  // is gone and the message left 'pending'.
+  await expect.poll(async () => (await getMessage(sms.id)).status, { timeout: 15_000 }).not.toBe('pending');
 
-  const after = await fetch(`${API_BASE}/api/sms/${sms.id}/`, {
-    headers: { Authorization: `Token ${token}` },
-  }).then((r) => r.json());
+  const after = await getMessage(sms.id);
   expect(['parsed', 'failed', 'ignored']).toContain(after.status);
-  // Seeded value was 500.00; the reparse cleared parsed_amount before the
-  // LLM call, and only a real parse would re-populate it.
   if (after.status !== 'parsed') {
     expect(after.parsed_amount).toBeNull();
   }

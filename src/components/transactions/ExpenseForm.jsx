@@ -1,5 +1,4 @@
 import { useData } from '../../context/DataContext';
-import { useOwners } from '../../hooks/useOwners';
 import { usePeople } from '../../hooks/useReportData';
 import Select from '../common/Select';
 import AmountInput from '../forms/AmountInput';
@@ -20,7 +19,6 @@ const PREDEFINED_BENEFICIARIES = ['self', 'family'];
 
 export default function ExpenseForm({ values, errors, dispatch, onSubmit, isEditing }) {
   const { accounts, categories } = useData();
-  const { owners } = useOwners();
   const people = usePeople();
 
   const payableAccounts = accounts.filter(
@@ -67,7 +65,6 @@ export default function ExpenseForm({ values, errors, dispatch, onSubmit, isEdit
       from_account_id: parseInt(values.from_account_id),
       category_id: parseInt(values.category_id),
       beneficiary,
-      owner: values.owner,
       platform: (values.platform ?? '').trim(),
       tags: (values.tags ?? '').trim(),
       notes: (values.notes ?? '').trim(),
@@ -132,18 +129,6 @@ export default function ExpenseForm({ values, errors, dispatch, onSubmit, isEdit
           )}
         </div>
       </div>
-
-      {owners.length > 0 && (
-        <div>
-          <label className={labelClass}>Owner</label>
-          <Select
-            value={values.owner}
-            onChange={(e) => setField('owner', e.target.value)}
-            options={owners.map((o) => ({ value: o, label: o }))}
-            placeholder="Unassigned"
-          />
-        </div>
-      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>

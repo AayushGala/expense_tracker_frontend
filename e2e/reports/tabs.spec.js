@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { resetState, getAccounts, getCategories, createExpense, getToken } from '../helpers/api.js';
 
-const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8000';
+const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 
 function monthsAgo(n, day = 2) {
   const d = new Date();
@@ -18,9 +18,9 @@ test.beforeEach(async () => {
   const salary = categories.find((c) => c.name === 'Salary');
   await createExpense({ amount: 2000, accountId: hdfc.id, categoryId: groceries.id, date: monthsAgo(1) });
   await createExpense({ amount: 500, accountId: hdfc.id, categoryId: groceries.id, date: monthsAgo(0, 1) });
-  await fetch(`${API_BASE}/api/transactions/`, {
+  await fetch(`${API_BASE}/api/transactions`, {
     method: 'POST',
-    headers: { Authorization: `Token ${await getToken()}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${await getToken()}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       type: 'income', date: monthsAgo(1), amount: '10000', to_account_id: hdfc.id, category_id: salary.id,
     }),

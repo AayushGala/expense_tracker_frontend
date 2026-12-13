@@ -1,5 +1,4 @@
 import { useData } from '../../context/DataContext';
-import { useOwners } from '../../hooks/useOwners';
 import Select from '../common/Select';
 import AmountInput from '../forms/AmountInput';
 import AccountPicker from '../forms/AccountPicker';
@@ -18,7 +17,6 @@ import { D, round2 } from '../../utils/money';
 
 export default function TransferForm({ values, errors, dispatch, onSubmit, isEditing }) {
   const { accounts, categories } = useData();
-  const { owners } = useOwners();
 
   const eligibleAccounts = accounts.filter(
     (a) => (a.type === 'asset' || a.type === 'liability') && a.is_active !== false,
@@ -74,7 +72,6 @@ export default function TransferForm({ values, errors, dispatch, onSubmit, isEdi
       date: values.date,
       from_account_id: parseInt(values.from_account_id),
       to_account_id: parseInt(values.to_account_id),
-      owner: values.owner,
       platform: (values.platform ?? '').trim(),
       notes: (values.notes ?? '').trim(),
     };
@@ -130,18 +127,6 @@ export default function TransferForm({ values, errors, dispatch, onSubmit, isEdi
           error={errors.to_account_id}
           onChange={(accountId) => setField('to_account_id', accountId)}
         />
-
-        {owners.length > 0 && (
-          <div>
-            <label className={labelClass}>Owner</label>
-            <Select
-              value={values.owner}
-              onChange={(e) => setField('owner', e.target.value)}
-              options={owners.map((o) => ({ value: o, label: o }))}
-              placeholder="Unassigned"
-            />
-          </div>
-        )}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

@@ -99,8 +99,8 @@ function AccountRow({ account, hasEntries, onUpdate, onDelete, owners }) {
           <span className="flex-1 text-[13px] text-gray-700 truncate">
             {account.name}
           </span>
-          {account.sub_type && (
-            <span className="text-[11px] text-gray-400 shrink-0">{account.sub_type}</span>
+          {account.sub_type_label && (
+            <span className="text-[11px] text-gray-400 shrink-0">{account.sub_type_label}</span>
           )}
           <SuffixInput account={account} onUpdate={onUpdate} />
           {owners.length > 0 && (
@@ -259,11 +259,11 @@ export default function AccountManager() {
     setAdding(true);
     const payload = {
       name: trimmed,
-      type: Number(newTypeId),
+      type_id: Number(newTypeId),
       currency: 'INR',
       is_active: true,
     };
-    if (newSubTypeId) payload.sub_type = Number(newSubTypeId);
+    if (newSubTypeId) payload.sub_type_id = Number(newSubTypeId);
     await addAccount(payload);
     setNewName('');
     setAdding(false);

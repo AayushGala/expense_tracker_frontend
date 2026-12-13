@@ -45,6 +45,6 @@ test('edit a refund by drilling in from the source expense modal', async ({ page
   await expect(page.getByText(/transaction updated/i)).toBeVisible({ timeout: 15_000 });
 
   const updated = await getTransaction(refund.id);
-  const credit = updated.entries.find((e) => e.entry_type === 'CREDIT');
+  const credit = updated.entries.find((e) => e.side === 'credit');
   expect(Number(credit.amount)).toBe(250);
 });

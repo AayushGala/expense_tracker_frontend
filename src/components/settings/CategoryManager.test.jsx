@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import CategoryManager from './CategoryManager';
-import { MOCK_ALL_DATA, createMockApi } from '../../test/helpers';
+import { MOCK_BOOTSTRAP, createMockApi } from '../../test/helpers';
 
 // ---------------------------------------------------------------------------
 // Mock modules
@@ -24,21 +24,12 @@ function renderCategoryManager() {
   );
 }
 
-// Categories with parent-child hierarchy
-const CATEGORIES_WITH_SUBS = [
-  { id: 1, name: 'Food', type: 'expense', parent: null, children: [
-    { id: 3, name: 'Groceries', type: 'expense', parent: 1 },
-    { id: 4, name: 'Dining Out', type: 'expense', parent: 1 },
-  ]},
-  { id: 2, name: 'Salary', type: 'income', parent: null, children: [] },
-];
-
-// Flat version (as getAllData returns)
+// The API sends categories flat; a child names its parent by parent_id.
 const FLAT_CATEGORIES = [
-  { id: 1, name: 'Food', type: 'expense', parent: null },
-  { id: 2, name: 'Salary', type: 'income', parent: null },
-  { id: 3, name: 'Groceries', type: 'expense', parent: 1 },
-  { id: 4, name: 'Dining Out', type: 'expense', parent: 1 },
+  { id: 1, name: 'Food', type: 'expense', parent_id: null },
+  { id: 2, name: 'Salary', type: 'income', parent_id: null },
+  { id: 3, name: 'Groceries', type: 'expense', parent_id: 1 },
+  { id: 4, name: 'Dining Out', type: 'expense', parent_id: 1 },
 ];
 
 // ---------------------------------------------------------------------------
@@ -49,7 +40,7 @@ describe('CategoryManager', () => {
   beforeEach(() => {
     mockApi = createMockApi({
       getBootstrapData: vi.fn().mockResolvedValue({
-        ...MOCK_ALL_DATA,
+        ...MOCK_BOOTSTRAP,
         categories: FLAT_CATEGORIES,
       }),
     });
@@ -122,35 +113,25 @@ describe('CategoryManager', () => {
       expect(mockApi.createCategory).toHaveBeenCalledWith({
         name: 'Snacks',
         type: 'expense',
-        parent: 1,
+        parent_id: 1,
       });
     });
   });
 
-  // -----------------------------------------------------------------------
-  // Bug fix: newly added subcategory must appear immediately without refresh.
-  // The root cause was that the hierarchy builder used `cat.children ?? ...`
-  // which short-circuited to the stale API-nested children array, ignoring
-  // the locally-dispatched subcategory in the flat list.
-  // -----------------------------------------------------------------------
-
   it('shows newly added subcategory immediately without refresh', async () => {
-    // Simulate API response where parent has pre-nested children array (as DRF serializer returns)
-    const categoriesWithNestedChildren = [
-      { id: 1, name: 'Food', type: 'expense', parent: null, children: [
-        { id: 3, name: 'Groceries', type: 'expense', parent: 1 },
-      ]},
-      { id: 2, name: 'Salary', type: 'income', parent: null, children: [] },
-      { id: 3, name: 'Groceries', type: 'expense', parent: 1 },
+    const categories = [
+      { id: 1, name: 'Food', type: 'expense', parent_id: null },
+      { id: 2, name: 'Salary', type: 'income', parent_id: null },
+      { id: 3, name: 'Groceries', type: 'expense', parent_id: 1 },
     ];
 
     mockApi = createMockApi({
       getBootstrapData: vi.fn().mockResolvedValue({
-        ...MOCK_ALL_DATA,
-        categories: categoriesWithNestedChildren,
+        ...MOCK_BOOTSTRAP,
+        categories,
       }),
       createCategory: vi.fn().mockResolvedValue({
-        id: 10, name: 'Snacks', type: 'expense', parent: 1,
+        id: 10, name: 'Snacks', type: 'expense', parent_id: 1,
       }),
     });
 
@@ -204,7 +185,7 @@ describe('CategoryManager', () => {
 
   it('shows empty state for a type with no categories', async () => {
     mockApi = createMockApi({
-      getBootstrapData: vi.fn().mockResolvedValue({ ...MOCK_ALL_DATA, categories: [] }),
+      getBootstrapData: vi.fn().mockResolvedValue({ ...MOCK_BOOTSTRAP, categories: [] }),
     });
 
     renderCategoryManager();

@@ -13,13 +13,13 @@ test('a person owing on two splits is written off in one go from the People page
   const categories = await getCategories();
   const hdfc = accounts.find((a) => a.name === 'HDFC Savings');
   const groceries = categories.find((c) => c.name === 'Groceries');
-  const receivableAcct = accounts.find((a) => a.type_name === 'Receivable');
+  const receivableAcct = accounts.find((a) => a.type === 'receivable');
 
   for (const [amount, notes] of [['600', 'Dinner'], ['400', 'Movie']]) {
     await createSplitExpense({
       totalAmount: amount, myShare: '0',
       accountId: hdfc.id, categoryId: groceries.id, receivableAccountId: receivableAcct.id,
-      receivables: [{ person_name: 'Rahul', amount_owed: amount }], notes,
+      shares: [{ person_name: 'Rahul', amount: amount }], notes,
     });
   }
 
@@ -48,7 +48,7 @@ test('money from a person, then spending for them, nets into one balance', async
   const categories = await getCategories();
   const hdfc = accounts.find((a) => a.name === 'HDFC Savings');
   const groceries = categories.find((c) => c.name === 'Groceries');
-  const receivableAcct = accounts.find((a) => a.type_name === 'Receivable');
+  const receivableAcct = accounts.find((a) => a.type === 'receivable');
 
   await page.goto('/people');
   await page.getByRole('link', { name: /money with a person/i }).click();
@@ -61,7 +61,7 @@ test('money from a person, then spending for them, nets into one balance', async
   await createSplitExpense({
     totalAmount: '700', myShare: '0',
     accountId: hdfc.id, categoryId: groceries.id, receivableAccountId: receivableAcct.id,
-    receivables: [{ person_name: 'Janki', amount_owed: '700' }], notes: 'Her groceries',
+    shares: [{ person_name: 'Janki', amount: '700' }], notes: 'Her groceries',
   });
 
   await page.goto('/people');

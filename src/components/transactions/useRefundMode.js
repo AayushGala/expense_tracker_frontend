@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useData } from '../../context/DataContext';
 import { useApiResource } from '../../hooks/useApiResource';
+import { joinTags } from '../../utils/tags';
 import api from '../../api/client';
 
 /**
@@ -53,15 +54,15 @@ export function useRefundMode(values, dispatch) {
       const detail = await api.getTransaction(id);
       // The CREDIT account entry is what left the account in the original expense.
       const creditEntry = (detail.entries ?? [])
-        .find((e) => e.entry_type === 'CREDIT' && e.account);
+        .find((e) => e.side === 'credit' && e.account_id);
       if (creditEntry) {
         setField('amount', String(creditEntry.amount));
-        setField('to_account_id', String(creditEntry.account));
+        setField('to_account_id', String(creditEntry.account_id));
       }
       if (detail.owner) setField('owner', detail.owner);
       setField('beneficiary', detail.beneficiary ?? '');
       setField('platform', detail.platform ?? '');
-      setField('tags', detail.tags ?? '');
+      setField('tags', joinTags(detail.tags));
     } catch {
       /* leave fields as-is on fetch failure */
     }

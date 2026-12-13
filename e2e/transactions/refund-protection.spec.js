@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { resetState, getAccounts, getCategories, getToken } from '../helpers/api.js';
 
-const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8000';
+const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 
 async function post(token, payload) {
-  const res = await fetch(`${API_BASE}/api/transactions/`, {
+  const res = await fetch(`${API_BASE}/api/transactions`, {
     method: 'POST',
     headers: {
-      Authorization: `Token ${token}`,
+      Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(payload),
@@ -47,11 +47,11 @@ test('deleting an expense with refunds is blocked with a friendly error', async 
   });
 
   // Try to delete via the API — the UI surfaces the same backend error.
-  const res = await fetch(`${API_BASE}/api/transactions/${expense.id}/`, {
+  const res = await fetch(`${API_BASE}/api/transactions/${expense.id}`, {
     method: 'DELETE',
-    headers: { Authorization: `Token ${token}` },
+    headers: { Authorization: `Bearer ${token}` },
   });
-  expect(res.status).toBe(400);
+  expect(res.status).toBe(409);
   const body = await res.json();
-  expect(body.error).toMatch(/1 refund link/i);
+  expect(body.error).toMatch(/1 refund\b/i);
 });

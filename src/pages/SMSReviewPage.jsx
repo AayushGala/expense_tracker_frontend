@@ -4,7 +4,6 @@ import api from '../api/client';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import LoadingSpinner from '../components/common/LoadingSpinner';
-import Select from '../components/common/Select';
 import SMSStatusBadge from '../components/sms/SMSStatusBadge';
 import AccountPicker from '../components/forms/AccountPicker';
 import AmountInput from '../components/forms/AmountInput';
@@ -14,7 +13,7 @@ import { inputClass, labelClass } from '../utils/formStyles';
 import { beneficiaryLabel, transactionTypeLabel } from '../utils/formatters';
 import { isDateClosed } from '../utils/bookClose';
 import { formatINR } from '../utils/formatters';
-import { effectiveSmsStatus } from '../utils/sms';
+import { effectiveSmsStatus, sourceLabel } from '../utils/sms';
 import {
   CONFIRM_TYPES,
   CARD_EDITABLE_TYPES,
@@ -66,10 +65,10 @@ export default function SMSReviewPage() {
       // The API paginates at 50; follow pages up to the cap.
       for (; page <= MAX_PAGES; page++) {
         params.set('page', String(page));
-        const data = await api.getSMSMessages(params);
-        const batch = Array.isArray(data) ? data : (data.results ?? []);
+        const data = await api.getMessages(params);
+        const batch = data.results ?? [];
         results = results.concat(batch);
-        if (Array.isArray(data) || !data.next) break;
+        if (data.page >= data.pages) break;
       }
       const dir = show === 'all' ? -1 : 1;
       results.sort((a, b) => (a.received_at < b.received_at ? -dir : dir));
@@ -181,10 +180,10 @@ export default function SMSReviewPage() {
 // ---------------------------------------------------------------------------
 
 function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgnored }) {
-  const { accounts, categories, settings, confirmSMS, invalidate, book_closed_through } = useData();
+  const { accounts, categories, confirmSMS, invalidate, closed_through } = useData();
   const toast = useToast();
 
-  const isLinked = !!sms.transaction;
+  const isLinked = !!sms.transaction_id;
   const [txn, setTxn] = useState(null);
   const [values, setValues] = useState(() => (isLinked ? null : valuesFromParsedSms(sms)));
   const [busy, setBusy] = useState(false);
@@ -198,19 +197,19 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
   useEffect(() => {
     if (!isLinked) return;
     let cancelled = false;
-    api.getTransaction(sms.transaction).then((data) => {
+    api.getTransaction(sms.transaction_id).then((data) => {
       if (cancelled) return;
       setTxn(data);
       setValues(valuesFromTransaction(data));
     }).catch((err) => { if (!cancelled) toast.error(err.message); });
     return () => { cancelled = true; };
-  }, [sms.transaction]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sms.transaction_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Unlinked card: check for possible duplicate transactions.
   useEffect(() => {
     if (isLinked) return;
     let cancelled = false;
-    api.getSMSMessage(sms.id).then((data) => {
+    api.getMessage(sms.id).then((data) => {
       if (!cancelled) setDuplicates(data.possible_duplicates ?? []);
     }).catch(() => {});
     return () => { cancelled = true; };
@@ -220,17 +219,13 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
     () => accounts.filter((a) => (a.type === 'asset' || a.type === 'liability') && a.is_active !== false),
     [accounts],
   );
-  const owners = useMemo(
-    () => (settings.owners ?? '').split(',').map((o) => o.trim()).filter(Boolean),
-    [settings.owners],
-  );
   const cardType = values?.type ?? 'expense';
   const filteredCategories = useMemo(
     () => categories.filter((c) => c.type === (cardType === 'income' ? 'income' : 'expense')),
     [categories, cardType],
   );
 
-  const inClosedBooks = isLinked && txn && isDateClosed(txn.date, book_closed_through);
+  const inClosedBooks = isLinked && txn && isDateClosed(txn.date, closed_through);
   const editable = (!isLinked || (txn && CARD_EDITABLE_TYPES.has(txn.type))) && !inClosedBooks;
 
   // Save the linked transaction with the given values (full payload so entry
@@ -238,7 +233,7 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
   async function saveTxn(nextValues) {
     setBusy(true);
     try {
-      const payload = buildTransactionPayload(nextValues, accounts);
+      const payload = buildTransactionPayload(nextValues);
       const updated = await api.updateTransaction(txn.id, payload);
       setTxn(updated);
       setValues(valuesFromTransaction(updated));
@@ -269,7 +264,7 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
     try {
       const created = await confirmSMS(sms.id, buildConfirmPayload(values));
       toast.success('Transaction created');
-      onSmsUpdated({ id: sms.id, status: 'confirmed', transaction: created.id });
+      onSmsUpdated({ id: sms.id, status: 'confirmed', transaction_id: created.id });
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -280,10 +275,10 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
   async function handleLink(duplicate) {
     setBusy(true);
     try {
-      await api.linkSMS(sms.id, duplicate.id);
+      await api.linkMessage(sms.id, duplicate.id);
       invalidate();
       toast.success(`Linked to transaction #${duplicate.id}`);
-      onSmsUpdated({ id: sms.id, status: 'confirmed', transaction: duplicate.id });
+      onSmsUpdated({ id: sms.id, status: 'confirmed', transaction_id: duplicate.id });
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -294,7 +289,7 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
   async function handleIgnore() {
     setBusy(true);
     try {
-      await api.ignoreSMS(sms.id);
+      await api.ignoreMessage(sms.id);
       toast.success('Ignored');
       onIgnored(sms.id);
     } catch (err) {
@@ -331,7 +326,7 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
           <p className="text-sm font-bold text-gray-800 truncate">{sms.sender}</p>
           <p className="text-xs text-gray-400">
             {new Date(sms.received_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-            {sms.device_identifier ? ` · ${sms.device_identifier}` : ''}
+            {[sms.owner, sourceLabel(sms.source)].filter(Boolean).map((part) => ` · ${part}`).join('')}
           </p>
         </div>
         <SMSStatusBadge status={effectiveSmsStatus(sms)} />
@@ -342,8 +337,8 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
         {sms.body}
       </div>
 
-      {sms.parse_errors && (
-        <p className="mx-4 mt-2 text-xs text-amber-600">{sms.parse_errors}</p>
+      {sms.parse_note && (
+        <p className="mx-4 mt-2 text-xs text-amber-600">{sms.parse_note}</p>
       )}
 
       {/* Transaction form */}
@@ -463,14 +458,7 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
               />
             )}
 
-            <div className="grid grid-cols-2 gap-3">
-              <Select
-                label="Owner"
-                value={values.owner}
-                onChange={(e) => changeField('owner', e.target.value, { autosave: true })}
-                options={owners.map((o) => ({ value: o, label: o }))}
-                placeholder="Auto (from account)"
-              />
+            <div>
               <div onBlur={commitField}>
                 <label className={labelClass}>Beneficiary</label>
                 <input
@@ -510,7 +498,7 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
               Ignore
             </button>
           ) : (
-            <span className="text-gray-300">Linked to transaction #{sms.transaction}</span>
+            <span className="text-gray-300">Linked to transaction #{sms.transaction_id}</span>
           )}
         </div>
       </div>

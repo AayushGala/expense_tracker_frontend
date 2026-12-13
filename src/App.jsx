@@ -13,7 +13,6 @@ import ErrorBoundary from './components/common/ErrorBoundary'
 // when the user opens /reports — Vite's manualChunks config splits it
 // further into its own vendor bundle.
 const LoginPage       = lazy(() => import('./pages/LoginPage'))
-const RegisterPage    = lazy(() => import('./pages/RegisterPage'))
 const DashboardPage   = lazy(() => import('./pages/DashboardPage'))
 const TransactionsPage = lazy(() => import('./pages/TransactionsPage'))
 const AccountsPage    = lazy(() => import('./pages/AccountsPage'))
@@ -97,7 +96,6 @@ export default function App() {
           <Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
               <Route
                 path="/*"
                 element={

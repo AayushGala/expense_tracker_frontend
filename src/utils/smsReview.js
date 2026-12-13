@@ -1,3 +1,4 @@
+import { joinTags, splitTags } from './tags';
 // Helpers for the SMS review flow (/sms/review): windowing, deriving editable
 // form values from an existing transaction's entries, and building API
 // payloads. Pure functions — tested in smsReview.test.js.
@@ -44,10 +45,10 @@ export function windowDateFrom(value, today = new Date()) {
 // backend's entry layout per type: DEBIT/CREDIT rows with account XOR category).
 export function valuesFromTransaction(txn) {
   const entries = txn.entries ?? [];
-  const acctDebit = entries.find((e) => e.entry_type === 'DEBIT' && e.account_id);
-  const acctCredit = entries.find((e) => e.entry_type === 'CREDIT' && e.account_id);
-  const catDebit = entries.find((e) => e.entry_type === 'DEBIT' && e.category_id);
-  const catCredit = entries.find((e) => e.entry_type === 'CREDIT' && e.category_id);
+  const acctDebit = entries.find((e) => e.side === 'debit' && e.account_id);
+  const acctCredit = entries.find((e) => e.side === 'credit' && e.account_id);
+  const catDebit = entries.find((e) => e.side === 'debit' && e.category_id);
+  const catCredit = entries.find((e) => e.side === 'credit' && e.category_id);
 
   const values = {
     type: txn.type,
@@ -55,18 +56,17 @@ export function valuesFromTransaction(txn) {
     amount: '',
     from_account_id: '',
     to_account_id: '',
-    category_id: txn.category ? String(txn.category) : '',
-    owner: txn.owner ?? '',
+    category_id: txn.category_id ? String(txn.category_id) : '',
     beneficiary: txn.beneficiary ?? '',
     description: txn.description ?? '',
     platform: txn.platform ?? '',
-    tags: txn.tags ?? '',
+    tags: joinTags(txn.tags),
     notes: txn.notes ?? '',
     fee: '',
     fee_category_id: '',
     bonus: '',
     bonus_category_id: '',
-    source_transaction_id: txn.source_transaction ? String(txn.source_transaction) : '',
+    source_transaction_id: txn.source_transaction_id ? String(txn.source_transaction_id) : '',
   };
 
   if (txn.type === 'expense') {
@@ -93,36 +93,23 @@ export function valuesFromTransaction(txn) {
   return values;
 }
 
-// Owner for the payload: explicit selection wins, otherwise the owner of the
-// account the money moved through (to-account for income, else from-account).
-export function resolveOwner(values, accounts) {
-  if (values.owner) return values.owner;
-  const accountId = values.type === 'income'
-    ? values.to_account_id
-    : values.from_account_id;
-  if (!accountId) return '';
-  const account = accounts.find((a) => String(a.id) === String(accountId));
-  return account?.owner ?? '';
-}
-
 function putInt(payload, key, value) {
   const n = parseInt(value, 10);
   if (!Number.isNaN(n)) payload[key] = n;
 }
 
 // Full PUT payload for editing a linked transaction. Text fields are always
-// present (the serializer would blank them anyway if omitted), structural
-// fields only when set so validation errors are precise.
-export function buildTransactionPayload(values, accounts) {
+// present (a PUT replaces the transaction), structural fields only when set
+// so validation errors are precise. The server derives the owner.
+export function buildTransactionPayload(values) {
   const payload = {
     type: values.type,
     date: values.date,
     amount: String(values.amount),
-    owner: resolveOwner(values, accounts),
     beneficiary: values.beneficiary ?? '',
     description: values.description ?? '',
     platform: values.platform ?? '',
-    tags: values.tags ?? '',
+    tags: splitTags(values.tags),
     notes: values.notes ?? '',
   };
   if (TYPES_WITH_FROM_ACCOUNT.has(values.type)) putInt(payload, 'from_account_id', values.from_account_id);
@@ -140,8 +127,8 @@ export function buildTransactionPayload(values, accounts) {
   return payload;
 }
 
-// Confirm payload for an unlinked SMS (SMSConfirmSerializer). Empty values are
-// omitted so the serializer's parsed_* fallbacks and owner derivation apply.
+// Confirm payload for an unlinked message. Empty values are omitted so the
+// server falls back to what was parsed.
 export function buildConfirmPayload(values) {
   const payload = { type: values.type };
   if (values.amount) payload.amount = String(values.amount);
@@ -150,7 +137,6 @@ export function buildConfirmPayload(values) {
   if (TYPES_WITH_TO_ACCOUNT.has(values.type)) putInt(payload, 'to_account_id', values.to_account_id);
   if (TYPES_WITH_CATEGORY.has(values.type)) putInt(payload, 'category_id', values.category_id);
   if (values.beneficiary) payload.beneficiary = values.beneficiary;
-  if (values.owner) payload.owner = values.owner;
   if (values.notes) payload.notes = values.notes;
   return payload;
 }
@@ -165,10 +151,10 @@ export function valuesFromParsedSms(sms, today = new Date()) {
     type,
     amount: sms.parsed_amount ?? '',
     date: sms.parsed_date ?? localISODate(today),
-    from_account_id: sms.parsed_account ? String(sms.parsed_account) : '',
-    to_account_id: sms.parsed_to_account ? String(sms.parsed_to_account) : '',
-    category_id: sms.parsed_category ? String(sms.parsed_category) : '',
-    owner: '',
+    from_account_id: sms.parsed_account_id ? String(sms.parsed_account_id) : '',
+    // Money in lands in the parsed account unless a destination was named.
+    to_account_id: String(sms.parsed_to_account_id ?? (type === 'income' ? sms.parsed_account_id ?? '' : '')),
+    category_id: sms.parsed_category_id ? String(sms.parsed_category_id) : '',
     beneficiary: 'self',
     notes: '',
   };

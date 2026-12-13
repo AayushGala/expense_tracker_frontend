@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import AccountTypeManager from './AccountTypeManager';
 import {
   MOCK_ACCOUNT_TYPES,
-  MOCK_ALL_DATA,
+  MOCK_BOOTSTRAP,
   createMockApi,
 } from '../../test/helpers';
 
@@ -58,7 +58,7 @@ describe('AccountTypeManager', () => {
 
   it('shows empty state when no account types exist', async () => {
     mockApi = createMockApi({
-      getAccountTypes: vi.fn().mockResolvedValue([]),
+      getBootstrapData: vi.fn().mockResolvedValue({ ...MOCK_BOOTSTRAP, account_types: [] }),
     });
 
     renderAccountTypeManager();

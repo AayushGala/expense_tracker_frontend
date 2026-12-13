@@ -1,6 +1,4 @@
 import { useData } from '../../context/DataContext';
-import { useOwners } from '../../hooks/useOwners';
-import Select from '../common/Select';
 import AmountInput from '../forms/AmountInput';
 import AccountPicker from '../forms/AccountPicker';
 import DateField from '../forms/DateField';
@@ -16,7 +14,6 @@ import { D, round2 } from '../../utils/money';
 
 export default function InvestmentForm({ values, errors, dispatch, onSubmit, isEditing }) {
   const { accounts } = useData();
-  const { owners } = useOwners();
 
   // Both ends can be assets or liabilities — buying gold on a credit card,
   // or brokerage held on margin. Same-account guard runs in validate().
@@ -53,7 +50,6 @@ export default function InvestmentForm({ values, errors, dispatch, onSubmit, isE
       date: values.date,
       from_account_id: parseInt(values.from_account_id),
       to_account_id: parseInt(values.to_account_id),
-      owner: values.owner,
       platform: (values.platform ?? '').trim(),
       notes: (values.notes ?? '').trim(),
     });
@@ -91,18 +87,6 @@ export default function InvestmentForm({ values, errors, dispatch, onSubmit, isE
           error={errors.to_account_id}
           onChange={(accountId) => setField('to_account_id', accountId)}
         />
-
-        {owners.length > 0 && (
-          <div>
-            <label className={labelClass}>Owner</label>
-            <Select
-              value={values.owner}
-              onChange={(e) => setField('owner', e.target.value)}
-              options={owners.map((o) => ({ value: o, label: o }))}
-              placeholder="Unassigned"
-            />
-          </div>
-        )}
       </div>
 
       <div>

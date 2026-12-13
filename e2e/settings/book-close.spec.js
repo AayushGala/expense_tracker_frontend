@@ -25,7 +25,7 @@ test('close, verify lock on old transaction, reopen', async ({ page }) => {
   const accounts = await getAccounts();
   const groceries = (await getCategories()).find((c) => c.type === 'expense');
   const txn = await createExpense({
-    amount: 321, accountId: accounts[0].id, categoryId: groceries.id,
+    amount: 321, accountId: accounts.find((a) => a.type !== 'receivable').id, categoryId: groceries.id,
     date: lastMonthStart(), beneficiary: `Closable ${Date.now()}`,
   });
 

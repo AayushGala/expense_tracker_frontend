@@ -4,20 +4,27 @@
  * Logging in via the UI is reserved for auth.setup.js (which exercises the
  * login form itself). Other tests use these helpers to skip the UI and
  * manipulate state quickly — much faster than driving the browser.
+ *
+ * Run the backend with go/scripts/e2e.sh: a disposable database, seeded.
  */
+import { DatabaseSync } from 'node:sqlite';
+import { resolve } from 'node:path';
 
-const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8000';
-const USERNAME = process.env.E2E_USERNAME || 'e2e_user';
+const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 const PASSWORD = process.env.E2E_PASSWORD || 'e2e_password_123';
+// The e2e server's database (go/scripts/e2e.sh prints it), for what no API
+// offers: faking an LLM parse and clearing messages.
+const DB_PATH = process.env.E2E_DB
+  || resolve(import.meta.dirname, '../../expense_tracker_v2/go/data/e2e/tracker.db');
 
 let cachedToken = null;
 
 export async function getToken() {
   if (cachedToken) return cachedToken;
-  const res = await fetch(`${API_BASE}/api/auth/login/`, {
+  const res = await fetch(`${API_BASE}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: USERNAME, password: PASSWORD }),
+    body: JSON.stringify({ password: PASSWORD }),
   });
   if (!res.ok) throw new Error(`login failed: ${res.status} ${await res.text()}`);
   const data = await res.json();
@@ -28,7 +35,7 @@ export async function getToken() {
 async function apiFetch(path, init = {}) {
   const token = await getToken();
   const headers = {
-    Authorization: `Token ${token}`,
+    Authorization: `Bearer ${token}`,
     'Content-Type': 'application/json',
     ...(init.headers ?? {}),
   };
@@ -39,43 +46,50 @@ async function apiFetch(path, init = {}) {
   return res;
 }
 
-async function listAll(path) {
+async function getJSON(path) {
   const res = await apiFetch(path);
-  const data = await res.json();
-  return Array.isArray(data) ? data : (data.results ?? []);
+  return res.json();
+}
+
+function withDB(fn) {
+  const db = new DatabaseSync(DB_PATH);
+  try {
+    db.exec('PRAGMA busy_timeout = 5000');
+    return fn(db);
+  } finally {
+    db.close();
+  }
 }
 
 /**
- * Wipe per-test state. SAFE to call only against the disposable DB used by
- * scripts/e2e.sh (db_e2e.sqlite3). Categories and accounts are left alone —
- * those are seeded once and shared across all tests.
+ * Wipe per-test state. SAFE to call only against the disposable e2e
+ * database. Categories and accounts are left alone — those are seeded once
+ * and shared across all tests.
  *
- * Order matters: refunds (income with source_transaction) before expenses,
- * to avoid the source_transaction PROTECT cascade refusal.
+ * Order matters: refunds (income with a source transaction) before the
+ * expenses they point at, which cannot be deleted while refunds exist.
  */
 export async function resetState() {
   // Reopen any book-closes first: closed periods make transactions
   // read-only, which would silently block the deletes below.
-  let closes = await listAll('/api/book-closes/');
+  let closes = await getJSON('/api/book-closes');
   while (closes.length) {
-    // Only the most recent close is deletable; peel newest-first.
-    await apiFetch(`/api/book-closes/${closes[0].id}/`, { method: 'DELETE' });
-    closes = await listAll('/api/book-closes/');
+    // Only the most recent close can be reopened; peel newest-first.
+    await apiFetch(`/api/book-closes/${closes[0].id}`, { method: 'DELETE' });
+    closes = await getJSON('/api/book-closes');
   }
 
-  const txns = await listAll('/api/transactions/?page_size=500');
-  const refunds = txns.filter((t) => t.source_transaction);
-  const rest = txns.filter((t) => !t.source_transaction);
+  const txns = await listTransactions();
+  const refunds = txns.filter((t) => t.source_transaction_id);
+  const rest = txns.filter((t) => !t.source_transaction_id);
   for (const t of [...refunds, ...rest]) {
-    await apiFetch(`/api/transactions/${t.id}/`, { method: 'DELETE' });
+    await apiFetch(`/api/transactions/${t.id}`, { method: 'DELETE' });
   }
 
-  const sms = await listAll('/api/sms/?page_size=500');
-  for (const s of sms) {
-    await apiFetch(`/api/sms/${s.id}/`, { method: 'DELETE' });
-  }
+  withDB((db) => db.exec('DELETE FROM messages'));
 }
 
+// What the phone's SMS forwarder sends.
 export async function postSMS({ sender, body, receivedAt, deviceIdentifier = 'phone1' }) {
   const res = await apiFetch('/api/sms/', {
     method: 'POST',
@@ -89,19 +103,51 @@ export async function postSMS({ sender, body, receivedAt, deviceIdentifier = 'ph
   return res.json();
 }
 
+/**
+ * Make a message look parsed, as the LLM would leave it. Takes the API's
+ * field names: status, parsed_type, parsed_direction, parsed_amount (rupees),
+ * parsed_date, parsed_account_id, parsed_to_account_id, parsed_category_id,
+ * parse_confidence, parse_note.
+ */
+export async function fakeParse(id, fields) {
+  const columns = {
+    status: 'status',
+    parsed_type: 'parsed_type',
+    parsed_direction: 'parsed_direction',
+    parsed_amount: 'parsed_amount_paise',
+    parsed_date: 'parsed_date',
+    parsed_account_id: 'parsed_account_id',
+    parsed_to_account_id: 'parsed_to_account_id',
+    parsed_category_id: 'parsed_category_id',
+    parse_confidence: 'parse_confidence',
+    parse_note: 'parse_note',
+  };
+  const sets = [];
+  const values = [];
+  for (const [key, value] of Object.entries(fields)) {
+    if (!(key in columns)) throw new Error(`fakeParse: unknown field ${key}`);
+    sets.push(`${columns[key]} = ?`);
+    values.push(key === 'parsed_amount' && value != null ? Math.round(Number(value) * 100) : value ?? null);
+  }
+  withDB((db) => db.prepare(`UPDATE messages SET ${sets.join(', ')} WHERE id = ?`).run(...values, id));
+  return getJSON(`/api/messages/${id}`);
+}
+
+export async function getMessage(id) {
+  return getJSON(`/api/messages/${id}`);
+}
+
 export async function getAccounts() {
-  return listAll('/api/accounts/');
+  return (await getJSON('/api/bootstrap')).accounts;
 }
 
 export async function getCategories() {
-  return listAll('/api/categories/?page_size=200');
+  return (await getJSON('/api/bootstrap')).categories;
 }
 
 export async function deleteAllBackups() {
-  const res = await apiFetch('/api/backups/');
-  const items = await res.json();
   // No DELETE endpoint for backups; tests must tolerate pre-existing rows.
-  return items;
+  return getJSON('/api/backups');
 }
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -109,7 +155,7 @@ const todayISO = () => new Date().toISOString().slice(0, 10);
 export async function createExpense({
   amount, notes, accountId, categoryId, date = todayISO(), beneficiary = '',
 }) {
-  const res = await apiFetch('/api/transactions/', {
+  const res = await apiFetch('/api/transactions', {
     method: 'POST',
     body: JSON.stringify({
       type: 'expense', date, amount, beneficiary,
@@ -119,25 +165,26 @@ export async function createExpense({
   return res.json();
 }
 
+// shares: [{ person_name, amount }]
 export async function createSplitExpense({
   totalAmount, myShare, accountId, categoryId, receivableAccountId,
-  receivables, date = todayISO(), notes = '',
+  shares, date = todayISO(), notes = '',
 }) {
-  const res = await apiFetch('/api/transactions/', {
+  const res = await apiFetch('/api/transactions', {
     method: 'POST',
     body: JSON.stringify({
       type: 'split_expense', date,
       total_amount: totalAmount, my_share: myShare,
       from_account_id: accountId, category_id: categoryId,
       receivable_account_id: receivableAccountId,
-      receivables, notes,
+      shares, notes,
     }),
   });
   return res.json();
 }
 
 export async function createRefund({ sourceId, amount, toAccountId, categoryId, date = todayISO(), notes = '' }) {
-  const res = await apiFetch('/api/transactions/', {
+  const res = await apiFetch('/api/transactions', {
     method: 'POST',
     body: JSON.stringify({
       type: 'income', date, amount,
@@ -149,23 +196,14 @@ export async function createRefund({ sourceId, amount, toAccountId, categoryId, 
 }
 
 export async function getTransaction(id) {
-  const res = await apiFetch(`/api/transactions/${id}/`);
-  return res.json();
+  return getJSON(`/api/transactions/${id}`);
 }
 
-export async function getReceivablesForTransaction(transactionId) {
+export async function getSharesForTransaction(transactionId) {
   const txn = await getTransaction(transactionId);
-  return txn.receivables ?? [];
-}
-
-export async function patchSMS(id, data) {
-  const res = await apiFetch(`/api/sms/${id}/`, {
-    method: 'PATCH',
-    body: JSON.stringify(data),
-  });
-  return res.json();
+  return txn.shares ?? [];
 }
 
 export async function listTransactions() {
-  return listAll('/api/transactions/?page_size=500');
+  return (await getJSON('/api/transactions?page_size=200')).results;
 }

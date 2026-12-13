@@ -162,7 +162,7 @@ function CategoryRow({ category, onEdit, onDelete, onAddSub, onEditSub, onDelete
     const trimmed = newSubName.trim();
     if (!trimmed) return;
     setSubAdding(true);
-    await onAddSub({ name: trimmed, type: category.type, parent: category.id });
+    await onAddSub({ name: trimmed, type: category.type, parent_id: category.id });
     setNewSubName('');
     setSubAdding(false);
     setAddingSub(false);
@@ -326,10 +326,10 @@ export default function CategoryManager() {
   // Build hierarchy: top-level categories with their children nested.
   // Always build from the flat list so locally-added subcategories show up
   // immediately (the API-nested `children` field can be stale after dispatch).
-  const topLevel = categories.filter((c) => !c.parent && !c.parent_id);
+  const topLevel = categories.filter((c) => !c.parent_id);
   const childrenMap = new Map();
   for (const cat of categories) {
-    const parentId = cat.parent ?? cat.parent_id;
+    const parentId = cat.parent_id;
     if (parentId) {
       if (!childrenMap.has(parentId)) childrenMap.set(parentId, []);
       childrenMap.get(parentId).push(cat);

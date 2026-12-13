@@ -205,7 +205,7 @@ function PersonCard({ person, money, onSettle }) {
           {[...person.items].reverse().map((item) => (
             <li key={item.id} className="px-5 py-3">
               <div className="flex items-start justify-between gap-3 text-sm">
-                <Link to={`/transactions/${item.transaction}/edit`} className="min-w-0 hover:underline">
+                <Link to={`/transactions/${item.transaction_id}/edit`} className="min-w-0 hover:underline">
                   <span className="text-gray-700 break-words">{(MOVEMENT_TEXT[item.kind] ?? MOVEMENT_TEXT.split)(item)}</span>
                   <span className="block text-[11px] text-gray-400">{item.transaction_date && formatDate(item.transaction_date)}</span>
                 </Link>

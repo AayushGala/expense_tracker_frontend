@@ -3,32 +3,28 @@ import api from '../api/client';
 
 const AuthContext = createContext(null);
 
+// The household shares one password; signing in makes a session token that
+// stays in localStorage until sign-out (or until the server forgets it).
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
-  // On mount: check for existing token and validate it
+  // On mount: check that a saved token is still a live session.
   useEffect(() => {
     let cancelled = false;
 
     async function checkAuth() {
-      const token = api.getToken();
-      if (!token) {
+      if (!api.getToken()) {
         setIsLoading(false);
         return;
       }
-
       try {
-        const userData = await api.getMe();
-        if (!cancelled) {
-          setUser(userData);
-        }
+        await api.checkSession();
+        if (!cancelled) setIsAuthenticated(true);
       } catch {
         api.clearToken();
       } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
+        if (!cancelled) setIsLoading(false);
       }
     }
 
@@ -36,31 +32,18 @@ export function AuthProvider({ children }) {
     return () => { cancelled = true; };
   }, []);
 
-  const login = useCallback(async (username, password) => {
-    const data = await api.login(username, password);
-    setUser(data.user);
-    return data;
-  }, []);
-
-  const register = useCallback(async (username, password) => {
-    const data = await api.register(username, password);
-    setUser(data.user);
+  const login = useCallback(async (password) => {
+    const data = await api.login(password);
+    setIsAuthenticated(true);
     return data;
   }, []);
 
   const logout = useCallback(async () => {
     await api.logout();
-    setUser(null);
+    setIsAuthenticated(false);
   }, []);
 
-  const value = {
-    isAuthenticated: user !== null,
-    user,
-    isLoading,
-    login,
-    register,
-    logout,
-  };
+  const value = { isAuthenticated, isLoading, login, logout };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

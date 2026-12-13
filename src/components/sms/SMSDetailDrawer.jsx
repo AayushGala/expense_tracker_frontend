@@ -13,7 +13,7 @@ import {
   inputClass, labelClass, errorClass, accountOption, categoryOptions,
 } from '../../utils/formStyles';
 import { beneficiaryLabel, formatDate, formatINR } from '../../utils/formatters';
-import { effectiveSmsStatus } from '../../utils/sms';
+import { effectiveSmsStatus, sourceLabel } from '../../utils/sms';
 import { D, round2 } from '../../utils/money';
 
 const PREDEFINED_BENEFICIARIES = ['self', 'family'];
@@ -58,9 +58,10 @@ function initialStateFromSms(sms) {
       type,
       amount: sms?.parsed_amount ?? '',
       date: sms?.parsed_date ?? today,
-      from_account_id: String(sms?.parsed_account ?? ''),
-      to_account_id: String(sms?.parsed_to_account ?? ''),
-      category_id: String(sms?.parsed_category ?? ''),
+      from_account_id: String(sms?.parsed_account_id ?? ''),
+      // Money in lands in the parsed account unless a destination was named.
+      to_account_id: String(sms?.parsed_to_account_id ?? (type === 'income' ? sms?.parsed_account_id ?? '' : '')),
+      category_id: String(sms?.parsed_category_id ?? ''),
       ...deriveBeneficiaryFields(''),  // beneficiary is user-only; start at 'self'
       notes: '',
     },
@@ -137,13 +138,13 @@ export default function SMSDetailDrawer({ sms, onSuccess, onClose, onViewLinkedT
     [categories],
   );
 
-  const isLinked = !!sms?.transaction;
+  const isLinked = !!sms?.transaction_id;
   const canConfirm = !isLinked && sms?.parsed_amount != null;
 
   // Once confirmed, the linked transaction is the truth (it may have been
   // edited since), so show it instead of the parse.
   const { data: linkedTxn, isLoading: linkedTxnLoading } = useApiResource(
-    () => api.getTransaction(sms.transaction), [sms?.transaction], { skip: !isLinked },
+    () => api.getTransaction(sms.transaction_id), [sms?.transaction_id], { skip: !isLinked },
   );
 
   const [state, dispatch] = useReducer(drawerReducer, sms, initialStateFromSms);
@@ -213,10 +214,10 @@ export default function SMSDetailDrawer({ sms, onSuccess, onClose, onViewLinkedT
     }
     try {
       await confirmSMS(sms.id, payload);
-      toast.success('SMS confirmed as transaction');
+      toast.success('Message confirmed as a transaction');
       onSuccess?.();
     } catch (err) {
-      const msg = err.message || 'Failed to confirm SMS.';
+      const msg = err.message || 'Failed to confirm message.';
       dispatch({ type: 'SET_ERRORS', errors: { submit: msg } });
       toast.error(msg);
     } finally {
@@ -227,8 +228,8 @@ export default function SMSDetailDrawer({ sms, onSuccess, onClose, onViewLinkedT
   async function handleReparse() {
     dispatch({ type: 'ACTION_BUSY', value: true });
     try {
-      await api.reparseSMS(sms.id);
-      toast.success('SMS reparsed');
+      await api.reparseMessage(sms.id);
+      toast.success('Message queued for parsing');
       onSuccess?.();
     } catch (err) {
       const msg = err.message || 'Reparse failed.';
@@ -241,14 +242,14 @@ export default function SMSDetailDrawer({ sms, onSuccess, onClose, onViewLinkedT
 
   function handleViewLinkedTxn() {
     if (onViewLinkedTransaction) {
-      onViewLinkedTransaction(sms.transaction);
+      onViewLinkedTransaction(sms.transaction_id);
     }
   }
 
   function handleUseFullForm() {
     // For what the inline confirm form can't express (refund, split, fees,
-    // owner, tags) — TransactionForm reads `?from_sms` and the backend links
-    // the SMS on save via `sms_id`. The dialog's edits ride along in router
+    // tags) — TransactionForm reads `?from_sms` and the server links the
+    // message on save via `message_id`. The dialog's edits ride along in router
     // state so the full form starts from them instead of the parsed fields.
     const dialogValues = {
       type: values.type,
@@ -268,17 +269,17 @@ export default function SMSDetailDrawer({ sms, onSuccess, onClose, onViewLinkedT
 
   if (!sms) return null;
 
-  const parsedAccountName = sms.parsed_account ? accountMap.get(sms.parsed_account)?.name : null;
-  const parsedToAccountName = sms.parsed_to_account ? accountMap.get(sms.parsed_to_account)?.name : null;
-  const parsedCategoryName = sms.parsed_category ? categoryMap.get(sms.parsed_category)?.name : null;
+  const parsedAccountName = sms.parsed_account_id ? accountMap.get(sms.parsed_account_id)?.name : null;
+  const parsedToAccountName = sms.parsed_to_account_id ? accountMap.get(sms.parsed_to_account_id)?.name : null;
+  const parsedCategoryName = sms.parsed_category_id ? categoryMap.get(sms.parsed_category_id)?.name : null;
 
   const hasParsedFields = (
     sms.parsed_amount != null ||
     sms.parsed_direction ||
     sms.parsed_type ||
-    sms.parsed_account != null ||
-    sms.parsed_to_account != null ||
-    sms.parsed_category != null ||
+    sms.parsed_account_id != null ||
+    sms.parsed_to_account_id != null ||
+    sms.parsed_category_id != null ||
     sms.parsed_date ||
     sms.parse_confidence
   );
@@ -293,7 +294,7 @@ export default function SMSDetailDrawer({ sms, onSuccess, onClose, onViewLinkedT
           </p>
           <p className="text-[11px] text-gray-400 mt-0.5">
             {sms.received_at && formatDate(sms.received_at)}
-            {sms.device_identifier && <> · {sms.device_identifier}</>}
+            {[sms.owner, sourceLabel(sms.source)].filter(Boolean).map((part) => <span key={part}> · {part}</span>)}
           </p>
         </div>
         <SMSStatusBadge status={effectiveSmsStatus(sms)} />
@@ -330,9 +331,9 @@ export default function SMSDetailDrawer({ sms, onSuccess, onClose, onViewLinkedT
             <ParsedRow label="Date" value={sms.parsed_date || '—'} />
             <ParsedRow label="Confidence" value={sms.parse_confidence || '—'} />
           </dl>
-          {sms.parse_errors && (
+          {sms.parse_note && (
             <p className="text-[11px] text-gray-400 mt-1.5 italic">
-              LLM note: {sms.parse_errors}
+              LLM note: {sms.parse_note}
             </p>
           )}
         </div>
@@ -527,8 +528,8 @@ function LinkedTransaction({ txn, loading, accountMap }) {
   if (!txn) return null;
   // Double-entry layout: money leaves the CREDIT account, lands in the DEBIT one.
   const entries = txn.entries ?? [];
-  const fromEntry = entries.find((e) => e.entry_type === 'CREDIT' && e.account_id);
-  const toEntry = entries.find((e) => e.entry_type === 'DEBIT' && e.account_id);
+  const fromEntry = entries.find((e) => e.side === 'credit' && e.account_id);
+  const toEntry = entries.find((e) => e.side === 'debit' && e.account_id);
   const accountName = (entry) => (entry ? accountMap.get(entry.account_id)?.name ?? '—' : '—');
   return (
     <div>

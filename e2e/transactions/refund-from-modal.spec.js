@@ -3,7 +3,7 @@ import {
   resetState, getAccounts, getCategories, createExpense, getTransaction,
 } from '../helpers/api.js';
 
-const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8000';
+const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 
 test.beforeEach(async () => {
   await resetState();
@@ -40,11 +40,11 @@ test('create a refund from inside the expense detail modal', async ({ page }) =>
   // Verify the new income transaction links back to the expense.
   const txn = await getTransaction(expense.id);
   // Wait for the refund to appear in the listing.
-  const listRes = await fetch(`${API_BASE}/api/transactions/?type=income&page_size=50`, {
-    headers: { Authorization: `Token ${await tok()}` },
+  const listRes = await fetch(`${API_BASE}/api/transactions?type=income&page_size=50`, {
+    headers: { Authorization: `Bearer ${await tok()}` },
   }).then((r) => r.json());
   const refunds = (listRes.results ?? listRes).filter(
-    (t) => t.source_transaction === expense.id,
+    (t) => t.source_transaction_id === expense.id,
   );
   expect(refunds.length).toBe(1);
   expect(Number(refunds[0].amount ?? 200)).toBeGreaterThan(0);

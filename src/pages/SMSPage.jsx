@@ -20,6 +20,8 @@ const STATUS_OPTIONS = [
   { value: 'confirmed', label: 'Confirmed' },
   { value: 'failed',    label: 'Failed' },
   { value: 'ignored',   label: 'Ignored' },
+  // SMS kept but not parsed while "Use SMS" is off (email is the source).
+  { value: 'held',      label: 'Held' },
 ];
 
 const PARSE_WINDOW_LABELS = {

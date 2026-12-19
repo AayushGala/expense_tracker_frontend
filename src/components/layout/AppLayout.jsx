@@ -2,6 +2,7 @@ import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import MobileNav from './MobileNav';
 import TopBar from './TopBar';
+import ProblemsBanner from './ProblemsBanner';
 
 export default function AppLayout() {
   return (
@@ -13,6 +14,9 @@ export default function AppLayout() {
 
       {/* Main content area */}
       <div className="flex flex-1 flex-col overflow-hidden">
+        {/* Server problems (email not read, backup failing); hidden when all is well */}
+        <ProblemsBanner />
+
         {/* TopBar — shown on all screen sizes (different layouts per breakpoint) */}
         <TopBar />
 

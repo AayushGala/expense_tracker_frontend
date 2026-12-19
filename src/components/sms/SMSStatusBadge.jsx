@@ -4,6 +4,7 @@ const STYLES = {
   confirmed: 'bg-accent-light text-brand ring-accent/30',
   failed:    'bg-rose-100 text-rose-700 ring-rose-200/60',
   ignored:   'bg-gray-50 text-gray-400 ring-gray-200/60',
+  held:      'bg-gray-50 text-gray-500 ring-gray-200/60',
 };
 
 const LABELS = {
@@ -12,6 +13,7 @@ const LABELS = {
   confirmed: 'Confirmed',
   failed:    'Failed',
   ignored:   'Ignored',
+  held:      'Held',
 };
 
 export default function SMSStatusBadge({ status, className = '' }) {

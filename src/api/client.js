@@ -192,6 +192,10 @@ const api = {
   listBackups: () => request('GET', '/api/backups'),
   createBackup: () => request('POST', '/api/backups'),
 
+  // Health of the unattended jobs (email reading, backup) and message counts;
+  // `problems` lists ready-to-print sentences, empty when all is well.
+  getStatus: () => request('GET', '/api/status'),
+
   // Book closes
   getBookCloses: () => request('GET', '/api/book-closes'),
   createBookClose: (data) => request('POST', '/api/book-closes', data),

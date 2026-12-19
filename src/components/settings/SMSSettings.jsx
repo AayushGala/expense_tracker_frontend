@@ -1,8 +1,52 @@
 import { useState } from 'react';
 import { useData } from '../../context/DataContext';
 import Card from '../common/Card';
+import { useSystemStatus } from '../../hooks/useSystemStatus';
 
-function Toggle({ checked, onClick, disabled }) {
+// '' → 'never'; an ISO time → the phone's local date and time.
+function whenText(iso) {
+  return iso ? new Date(iso).toLocaleString() : 'never';
+}
+
+function StatusRow({ label, children }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-1.5">
+      <span className="text-xs text-gray-400 flex-shrink-0">{label}</span>
+      <span className="text-xs text-gray-700 text-right min-w-0 break-words">{children}</span>
+    </div>
+  );
+}
+
+// Read-only health of the unattended jobs. Hidden when the server does not
+// answer (older backend, or offline).
+function StatusBlock() {
+  const status = useSystemStatus();
+  if (!status) return null;
+  const { gmail = {}, backup = {}, messages = {} } = status;
+
+  return (
+    <Card className="p-5">
+      <div className="pb-3 border-b border-gray-100 mb-2">
+        <h3 className="text-base font-bold text-gray-800">Status</h3>
+      </div>
+      <div className="divide-y divide-gray-50">
+        <StatusRow label="Email last read">
+          <span>{whenText(gmail.last_ok)}</span>
+          {gmail.status && <span className="block text-[11px] text-gray-400">{gmail.status}</span>}
+        </StatusRow>
+        <StatusRow label="Last backup">
+          <span>{whenText(backup.last_ok)}</span>
+          {backup.status && <span className="block text-[11px] text-gray-400">{backup.status}</span>}
+        </StatusRow>
+        <StatusRow label="Messages">
+          {messages.pending ?? 0} pending · {messages.failed ?? 0} failed · {messages.held ?? 0} held
+        </StatusRow>
+      </div>
+    </Card>
+  );
+}
+
+function Toggle({ checked, onClick, disabled, label }) {
   return (
     <button
       type="button"
@@ -10,6 +54,7 @@ function Toggle({ checked, onClick, disabled }) {
       disabled={disabled}
       role="switch"
       aria-checked={checked}
+      aria-label={label}
       className={`relative inline-flex h-7 w-12 flex-shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
         checked ? 'bg-brand' : 'bg-gray-200'
       }`}
@@ -25,6 +70,8 @@ function Toggle({ checked, onClick, disabled }) {
 
 export default function SMSSettings() {
   const { settings, updateSettings } = useData();
+  // Unset means on: SMS stays a source until switched off.
+  const smsIntakeEnabled = (settings?.sms_intake_enabled ?? 'true').toString().toLowerCase() !== 'false';
   const autoParseEnabled = (settings?.sms_auto_parse ?? 'false').toString().toLowerCase() === 'true';
   const autoConfirmEnabled = (settings?.sms_auto_confirm ?? 'false').toString().toLowerCase() === 'true';
 
@@ -55,6 +102,18 @@ export default function SMSSettings() {
 
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1 min-w-0">
+            <p className="text-[13px] font-medium text-gray-700">Use SMS</p>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Off: forwarded SMS are kept as
+              <code className="text-[11px] mx-1 px-1 rounded bg-gray-100">held</code>
+              and not parsed; email is the only source.
+            </p>
+          </div>
+          <Toggle checked={smsIntakeEnabled} onClick={() => toggle('sms_intake_enabled', smsIntakeEnabled)} disabled={saving} label="Use SMS" />
+        </div>
+
+        <div className="flex items-start justify-between gap-4 mt-5 pt-5 border-t border-gray-100">
+          <div className="flex-1 min-w-0">
             <p className="text-[13px] font-medium text-gray-700">Auto-parse incoming SMS</p>
             <p className="text-xs text-gray-400 mt-0.5">
               When enabled, every SMS your phone forwards is immediately sent to
@@ -63,7 +122,7 @@ export default function SMSSettings() {
               and you trigger parsing manually from the SMS page.
             </p>
           </div>
-          <Toggle checked={autoParseEnabled} onClick={() => toggle('sms_auto_parse', autoParseEnabled)} disabled={saving} />
+          <Toggle checked={autoParseEnabled} onClick={() => toggle('sms_auto_parse', autoParseEnabled)} disabled={saving} label="Auto-parse incoming SMS" />
         </div>
 
         <div className="flex items-start justify-between gap-4 mt-5 pt-5 border-t border-gray-100">
@@ -77,7 +136,7 @@ export default function SMSSettings() {
               Requires Auto-parse to be on.
             </p>
           </div>
-          <Toggle checked={autoConfirmEnabled} onClick={() => toggle('sms_auto_confirm', autoConfirmEnabled)} disabled={saving} />
+          <Toggle checked={autoConfirmEnabled} onClick={() => toggle('sms_auto_confirm', autoConfirmEnabled)} disabled={saving} label="Auto-confirm parsed SMS" />
         </div>
 
         {error && (
@@ -85,7 +144,11 @@ export default function SMSSettings() {
         )}
 
         <div className="mt-4 pt-3 border-t border-gray-100 text-[11px] text-gray-400">
-          Auto-parse:{' '}
+          SMS:{' '}
+          <span className={`font-semibold ${smsIntakeEnabled ? 'text-brand' : 'text-gray-500'}`}>
+            {smsIntakeEnabled ? 'On' : 'Off'}
+          </span>
+          {' · '}Auto-parse:{' '}
           <span className={`font-semibold ${autoParseEnabled ? 'text-brand' : 'text-gray-500'}`}>
             {autoParseEnabled ? 'On' : 'Off'}
           </span>
@@ -95,6 +158,8 @@ export default function SMSSettings() {
           </span>
         </div>
       </Card>
+
+      <StatusBlock />
     </div>
   );
 }

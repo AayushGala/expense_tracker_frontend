@@ -94,6 +94,7 @@ export function createMockApi(overrides = {}) {
     updateTransaction: vi.fn().mockResolvedValue({ id: 1, tags: [], entries: [], shares: [] }),
     deleteTransaction: vi.fn().mockResolvedValue(null),
     updateSetting: vi.fn().mockResolvedValue({}),
+    getStatus: vi.fn().mockResolvedValue({ gmail: {}, backup: {}, messages: {}, problems: [] }),
     getToken: vi.fn().mockReturnValue('mock-token'),
     clearToken: vi.fn(),
     ...overrides,

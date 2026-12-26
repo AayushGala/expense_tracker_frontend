@@ -361,7 +361,7 @@ export default function AccountsPage() {
               <HideAmountsToggle hidden={hideAmounts} onToggle={toggleHideAmounts} />
             </div>
             <AmountDisplay
-              amount={assetTotal + receivableTotal - liabilityTotal}
+              amount={assetTotal.plus(receivableTotal).minus(liabilityTotal)}
               hidden={hideAmounts}
               className="text-xl font-bold"
             />

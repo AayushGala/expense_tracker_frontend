@@ -23,6 +23,8 @@ import {
 import { isDateClosed } from '../../utils/bookClose';
 import { makePersonId } from './PeopleList';
 import { joinTags, splitTags } from '../../utils/tags';
+import { takesOrder } from '../../utils/orders';
+import TransactionOrder from '../orders/TransactionOrder';
 
 const PREDEFINED_BENEFICIARIES = ['self', 'family'];
 
@@ -254,7 +256,7 @@ export default function TransactionForm() {
   const isEditing = Boolean(id);
 
   // Edit/refund source rows are fetched on demand (no longer in memory).
-  const { data: editDetailRaw, isLoading: editLoading } = useApiResource(
+  const { data: editDetailRaw, isLoading: editLoading, refetch: refetchEdit } = useApiResource(
     () => api.getTransaction(id), [id], { skip: !id },
   );
   const { data: refundDetailRaw } = useApiResource(
@@ -375,6 +377,22 @@ export default function TransactionForm() {
     });
   }, [editInitialData, refundInitialData]);
 
+  // Adding or removing the order can change the saved category and platform.
+  // The form follows, so that Save does not put the old ones back; what else
+  // was typed stays.
+  const savedRef = useRef(null);
+  useEffect(() => {
+    const before = savedRef.current;
+    savedRef.current = editDetailRaw;
+    if (!before || !editDetailRaw) return;
+    if (before.category_id !== editDetailRaw.category_id) {
+      dispatch({ type: 'SET_FIELD', name: 'category_id', value: String(editDetailRaw.category_id ?? '') });
+    }
+    if (before.platform !== editDetailRaw.platform) {
+      dispatch({ type: 'SET_FIELD', name: 'platform', value: editDetailRaw.platform });
+    }
+  }, [editDetailRaw]);
+
   // Don't overwrite edit/refund prefill with SMS data (those URL params
   // combined with ?from_sms would be contradictory). Waits for accounts so the
   // owner can be derived from the account the money moved through (picking an
@@ -453,7 +471,7 @@ export default function TransactionForm() {
     }
   }
 
-  if (isEditing && editLoading) {
+  if (isEditing && editLoading && !editDetailRaw) {
     return (
       <div className="max-w-2xl mx-auto py-20 flex justify-center">
         <LoadingSpinner size="h-10 w-10" />
@@ -537,6 +555,13 @@ export default function TransactionForm() {
           renderSubForm()
         )}
       </Card>
+
+      {isEditing && editDetailRaw && (editDetailRaw.order || takesOrder(editDetailRaw)) && (
+        <Card className="p-6 mt-6">
+          <TransactionOrder txn={editDetailRaw} onChanged={refetchEdit} />
+          <p className="mt-2 text-xs text-gray-400">A change to the order is saved at once, without the form above.</p>
+        </Card>
+      )}
     </div>
   );
 }

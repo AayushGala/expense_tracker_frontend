@@ -150,6 +150,9 @@ const api = {
   createTransaction: (data) => request('POST', '/api/transactions', data),
   updateTransaction: (id, data) => request('PUT', `/api/transactions/${id}`, data),
   deleteTransaction: (id) => request('DELETE', `/api/transactions/${id}`),
+  // The orders a person may give to a transaction: free ones, and those of
+  // other transactions (`linked_to`).
+  getOrdersFor: (id) => request('GET', `/api/transactions/${id}/orders`),
   getTransactionTags: () => request('GET', '/api/transactions/tags'),
   getTransactionPlatforms: () => request('GET', '/api/transactions/platforms'),
   getTransactionSummary: report('/api/transactions/summary'),
@@ -172,7 +175,7 @@ const api = {
   // People: every movement of what people owe us, oldest first.
   getReceivables: () => request('GET', '/api/receivables'),
   // Settle part or all of what one person owes: mode is money | paid_for_me |
-  // money_sent | paid_for_them | write_off.
+  // money_out | paid_for_them | write_off.
   settleReceivables: (data) => request('POST', '/api/receivables/settle', data),
 
   // Account Types
@@ -208,6 +211,12 @@ const api = {
   confirmMessage: (id, body) => request('POST', `/api/messages/${id}/confirm`, body),
   linkMessage: (id, transactionId) =>
     request('POST', `/api/messages/${id}/link`, { transaction_id: transactionId }),
+  // An order: join it with a payment ({ transaction_id } or { message_id };
+  // `move: true` beside a transaction takes it from the one that has it), undo
+  // that, or say that it belongs to none of a list of payments.
+  joinOrder: (id, body) => request('POST', `/api/messages/${id}/link`, body),
+  unlinkOrder: (id) => request('POST', `/api/messages/${id}/unlink`),
+  refusePayments: (id, payments) => request('POST', `/api/messages/${id}/separate`, payments),
   reparseMessage: (id) => request('POST', `/api/messages/${id}/reparse`),
   ignoreMessage: (id) => request('POST', `/api/messages/${id}/ignore`),
   // sinceDays: number of days back to include (1 = today), or 'all'/undefined

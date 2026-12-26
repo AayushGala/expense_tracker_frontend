@@ -5,9 +5,11 @@ import { useToast } from '../../context/ToastContext';
 import { useApiResource } from '../../hooks/useApiResource';
 import api from '../../api/client';
 import { isDateClosed } from '../../utils/bookClose';
-import { beneficiaryLabel, formatDate, otherBeneficiary, formatINR, transactionTypeLabel } from '../../utils/formatters';
+import { beneficiaryLabel, formatDate, otherBeneficiary, formatINR, transactionTitle } from '../../utils/formatters';
 import { D, sum } from '../../utils/money';
+import { momentLabel, senderName } from '../../utils/orders';
 import Badge from '../common/Badge';
+import TransactionOrder from '../orders/TransactionOrder';
 
 export default function TransactionDetail({
   transaction,
@@ -110,8 +112,10 @@ export default function TransactionDetail({
   // drawer or account ledger) still render once the detail loads.
   const t = detail ?? transaction;
   const {
-    type, amount, date, notes, beneficiary, platform, tags, created_at,
+    type, amount, date, description, notes, beneficiary, platform, tags, created_at,
   } = t;
+  const bankMessages = detail?.payment_messages ?? [];
+  const title = transactionTitle(t, bankMessages[0]);
   const category_id = t.category_id ?? null;
   const categoryName = t.category_name ?? transaction.category_name;
 
@@ -156,6 +160,7 @@ export default function TransactionDetail({
     beneficiary && { label: 'Beneficiary', value: beneficiaryLabel(beneficiary) },
     platform && { label: 'Platform', value: platform },
     tags?.length > 0 && { label: 'Tags', value: Array.isArray(tags) ? tags.join(', ') : tags },
+    description && description !== title && { label: 'Description', value: description },
     notes && { label: 'Notes', value: notes },
     created_at && { label: 'Created', value: formatDate(created_at) },
   ].filter(Boolean);
@@ -166,7 +171,7 @@ export default function TransactionDetail({
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-lg font-bold text-gray-900 leading-tight">
-            {notes || transactionTypeLabel(type)}
+            {title}
           </p>
           {date && (
             <p className="text-sm text-gray-400 mt-0.5">{formatDate(date)}</p>
@@ -226,6 +231,24 @@ export default function TransactionDetail({
           ))}
         </dl>
       )}
+
+      {bankMessages.length > 0 && (
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-2">
+            {bankMessages.length === 1 ? 'Bank Message' : 'Bank Messages'}
+          </p>
+          <ul className="space-y-2">
+            {bankMessages.map((m) => (
+              <li key={m.id} className="rounded-xl bg-gray-50 px-4 py-3">
+                <p className="text-xs text-gray-400">{senderName(m.sender)} · {momentLabel(m.received_at)}</p>
+                <p className="mt-1 text-[13px] text-gray-700 break-words line-clamp-3">{m.body}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {detail && <TransactionOrder txn={detail} />}
 
       {/* Journal entries table */}
       {entries.length > 0 && (

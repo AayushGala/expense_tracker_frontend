@@ -4,6 +4,8 @@ import api from '../api/client';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import LoadingSpinner from '../components/common/LoadingSpinner';
+import OrderReview from '../components/orders/OrderReview';
+import PaymentOrder from '../components/orders/PaymentOrder';
 import SMSStatusBadge from '../components/sms/SMSStatusBadge';
 import AccountPicker from '../components/forms/AccountPicker';
 import AmountInput from '../components/forms/AmountInput';
@@ -13,7 +15,8 @@ import { inputClass, labelClass } from '../utils/formStyles';
 import { beneficiaryLabel, transactionTypeLabel } from '../utils/formatters';
 import { isDateClosed } from '../utils/bookClose';
 import { formatINR } from '../utils/formatters';
-import { effectiveSmsStatus, sourceLabel } from '../utils/sms';
+import { OPEN_ORDER_STATES, ORDER_STATES, splitReview } from '../utils/orders';
+import { sourceLabel } from '../utils/sms';
 import {
   CONFIRM_TYPES,
   CARD_EDITABLE_TYPES,
@@ -30,60 +33,91 @@ import {
 
 const MAX_PAGES = 4; // safety cap: 4 × 50 messages per window
 
+const TABS = [['payments', 'Payments'], ['orders', 'Orders']];
+
+async function fetchPayments(since, show) {
+  const params = new URLSearchParams();
+  const dateFrom = windowDateFrom(since);
+  if (dateFrom) params.set('date_from', dateFrom);
+  const statuses = show === 'all'
+    ? ['pending', 'parsed', 'confirmed', 'failed']
+    : ['pending', 'parsed', 'failed'];
+  for (const s of statuses) params.append('status', s);
+  let results = [];
+  // The API paginates at 50; follow pages up to the cap.
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    params.set('page', String(page));
+    const data = await api.getMessages(params);
+    results = results.concat(data.results ?? []);
+    if (data.page >= data.pages) break;
+  }
+  const dir = show === 'all' ? -1 : 1;
+  results.sort((a, b) => (a.received_at < b.received_at ? -dir : dir));
+  return splitReview(results).payments;
+}
+
+// Newest first. To review: every order without a payment, however old, also
+// those that still wait for it ('held'). All: also those that have one.
+async function fetchOrders(since, show) {
+  const params = new URLSearchParams({ page_size: '200' });
+  const isAll = show === 'all';
+  if (isAll && windowDateFrom(since)) params.set('date_from', windowDateFrom(since));
+  for (const s of isAll ? ['held', 'parsed', 'confirmed'] : ['held', 'parsed']) params.append('status', s);
+  for (const s of isAll ? ORDER_STATES : OPEN_ORDER_STATES) params.append('order_state', s);
+  return (await api.getMessages(params)).results ?? [];
+}
+
 /**
- * End-of-day review: one SMS per card, newest window first configurable.
+ * End-of-day review: one message per card, newest window first configurable.
  * Swipe (or arrows) to move; the linked transaction's from-account /
  * to-account / category / owner are big native selects that save on change —
  * no separate transaction screen needed.
+ *
+ * Orders have a tab of their own: an order is no payment, it only adds
+ * details to one.
  */
 export default function SMSReviewPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const rawSince = searchParams.get('since');
   const since = REVIEW_WINDOWS.some((w) => w.value === rawSince) ? rawSince : '1';
-  // 'review' (default): only SMS still waiting, oldest first like a to-do
-  // list. 'all': confirmed too, newest first, for checking past ones.
+  // 'review' (default): only messages still waiting, payments oldest first
+  // like a to-do list. 'all': confirmed too, newest first, for checking past ones.
   const show = searchParams.get('show') === 'all' ? 'all' : 'review';
 
-  const [items, setItems] = useState([]);
-  const [index, setIndex] = useState(0);
+  const [items, setItems] = useState({ payments: [], orders: [] });
+  const [currentIds, setCurrentIds] = useState({}); // by tab
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
+  // What the page opens with: the payments, unless only orders wait. Decided
+  // once: a tab must not change under somebody who reads it.
+  const [firstTab, setFirstTab] = useState(null);
+  const requestRef = useRef(0);
 
-  const fetchItems = useCallback(async () => {
-    setIsLoading(true);
+  const rawTab = searchParams.get('tab');
+  const tab = TABS.some(([value]) => value === rawTab) ? rawTab : firstTab ?? 'payments';
+
+  const fetchItems = useCallback(async ({ isSilent = false } = {}) => {
+    const request = ++requestRef.current;
+    if (!isSilent) setIsLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams();
-      const dateFrom = windowDateFrom(since);
-      if (dateFrom) params.set('date_from', dateFrom);
-      const statuses = show === 'all'
-        ? ['pending', 'parsed', 'confirmed', 'failed']
-        : ['pending', 'parsed', 'failed'];
-      for (const s of statuses) params.append('status', s);
-      let results = [];
-      let page = 1;
-      // The API paginates at 50; follow pages up to the cap.
-      for (; page <= MAX_PAGES; page++) {
-        params.set('page', String(page));
-        const data = await api.getMessages(params);
-        const batch = data.results ?? [];
-        results = results.concat(batch);
-        if (data.page >= data.pages) break;
-      }
-      const dir = show === 'all' ? -1 : 1;
-      results.sort((a, b) => (a.received_at < b.received_at ? -dir : dir));
-      setItems(results);
-      setIndex(0);
+      const [payments, orders] = await Promise.all([fetchPayments(since, show), fetchOrders(since, show)]);
+      if (request !== requestRef.current) return;
+      setItems({ payments, orders });
+      if (!isSilent) setCurrentIds({});
+      setFirstTab((known) => known ?? (payments.length === 0 && orders.length > 0 ? 'orders' : 'payments'));
     } catch (err) {
-      setError(err.message);
+      if (request === requestRef.current) setError(err.message);
     } finally {
-      setIsLoading(false);
+      if (request === requestRef.current) setIsLoading(false);
     }
   }, [since, show]);
 
   useEffect(() => { fetchItems(); }, [fetchItems]);
 
-  const current = items[index] ?? null;
+  const list = items[tab];
+  const index = Math.max(list.findIndex((m) => m.id === currentIds[tab]), 0);
+  const current = list[index] ?? null;
 
   function setParam(key, value, fallback) {
     setSearchParams((prev) => {
@@ -95,59 +129,105 @@ export default function SMSReviewPage() {
   }
   const setSince = (value) => setParam('since', value, '1');
   const setShow = (value) => setParam('show', value, 'review');
+  const setTab = (value) => setParam('tab', value);
 
   function goto(delta) {
-    setIndex((i) => Math.min(Math.max(i + delta, 0), items.length - 1));
+    const target = list[index + delta];
+    if (target) setCurrentIds((prev) => ({ ...prev, [tab]: target.id }));
   }
 
   function handleSmsUpdated(updated) {
-    setItems((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)));
+    setItems((prev) => ({
+      ...prev,
+      payments: prev.payments.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)),
+    }));
   }
 
-  function handleIgnored(id) {
-    setItems((prev) => {
-      const next = prev.filter((s) => s.id !== id);
-      setIndex((i) => Math.min(i, Math.max(next.length - 1, 0)));
-      return next;
-    });
+  // The card after it takes its place, or the one before at the end.
+  function removeCurrent() {
+    const next = list[index + 1] ?? list[index - 1];
+    setCurrentIds((prev) => ({ ...prev, [tab]: next?.id }));
+    setItems((prev) => ({ ...prev, [tab]: prev[tab].filter((m) => m.id !== current.id) }));
   }
+
+  function handleOrderChanged(isHandled) {
+    if (isHandled && show === 'review') removeCurrent();
+    // Other orders and payments may stand differently now.
+    fetchItems({ isSilent: true });
+  }
+
+  // To review, the orders do not depend on the window.
+  const hasWindow = tab === 'payments' || show === 'all';
+  const emptyText = {
+    payments: show === 'all' ? 'No messages in this window.' : 'No payments to review in this window.',
+    orders: show === 'all' ? 'No orders in this window.' : 'Every order has its payment.',
+  }[tab];
+  const frame = {
+    position: index + 1,
+    total: list.length,
+    onPrev: index > 0 ? () => goto(-1) : null,
+    onNext: index < list.length - 1 ? () => goto(1) : null,
+  };
 
   return (
     <div className="max-w-lg mx-auto space-y-3">
-      {/* Window chips */}
-      <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none -mx-1 px-1">
-        {REVIEW_WINDOWS.map((w) => (
+      <div className="flex items-center gap-1.5" role="tablist">
+        {TABS.map(([value, label]) => (
           <button
-            key={w.value}
-            onClick={() => setSince(w.value)}
-            className={`shrink-0 inline-flex items-center rounded-xl border px-4 py-2 text-sm font-semibold transition-all duration-150 ${
-              since === w.value
-                ? 'bg-accent-light text-brand border-accent shadow-sm'
-                : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300 hover:text-gray-700 hover:bg-gray-50'
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={tab === value}
+            onClick={() => setTab(value)}
+            className={`flex-1 rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors ${
+              tab === value
+                ? 'bg-brand text-white border-brand'
+                : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300 hover:text-gray-700'
             }`}
           >
-            {w.label}
+            {label}{show === 'review' && !isLoading && items[value].length > 0 && ` (${items[value].length})`}
           </button>
         ))}
-        <Link to="/sms" className="ml-auto shrink-0 text-xs font-medium text-accent hover:underline">
+      </div>
+
+      <div className="flex items-center justify-between gap-2">
+        <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5 text-xs">
+          {[['review', 'To review'], ['all', 'All (incl. confirmed)']].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setShow(value)}
+              className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
+                show === value ? 'bg-brand text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <Link to="/sms" className="shrink-0 text-xs font-medium text-accent hover:underline">
           List view
         </Link>
       </div>
 
-      <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5 text-xs">
-        {[['review', 'To review'], ['all', 'All (incl. confirmed)']].map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => setShow(value)}
-            className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
-              show === value ? 'bg-brand text-white shadow-sm' : 'text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {/* Window chips */}
+      {hasWindow && (
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none -mx-1 px-1">
+          {REVIEW_WINDOWS.map((w) => (
+            <button
+              key={w.value}
+              onClick={() => setSince(w.value)}
+              className={`shrink-0 inline-flex items-center rounded-xl border px-4 py-2 text-sm font-semibold transition-all duration-150 ${
+                since === w.value
+                  ? 'bg-accent-light text-brand border-accent shadow-sm'
+                  : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300 hover:text-gray-700 hover:bg-gray-50'
+              }`}
+            >
+              {w.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex items-center justify-center py-24"><LoadingSpinner /></div>
@@ -157,29 +237,77 @@ export default function SMSReviewPage() {
         <div className="bg-white rounded-2xl border border-gray-200 py-16 px-6 text-center">
           <p className="text-3xl mb-2">🎉</p>
           <p className="text-sm font-semibold text-gray-700">All caught up</p>
-          <p className="mt-1 text-xs text-gray-400">
-            {show === 'all' ? 'No SMS in this window.' : 'No SMS to review in this window.'}
-          </p>
+          <p className="mt-1 text-xs text-gray-400">{emptyText}</p>
         </div>
+      ) : tab === 'orders' ? (
+        <CardFrame key={current.id} {...frame}>
+          <div className="p-4">
+            <OrderReview message={current} onChanged={handleOrderChanged} />
+          </div>
+        </CardFrame>
       ) : (
-        <ReviewCard
-          key={current.id}
-          sms={current}
-          position={index + 1}
-          total={items.length}
-          onPrev={index > 0 ? () => goto(-1) : null}
-          onNext={index < items.length - 1 ? () => goto(1) : null}
-          onSmsUpdated={handleSmsUpdated}
-          onIgnored={handleIgnored}
-        />
+        // An order that was added or taken away changes the payment's card.
+        <CardFrame key={`${current.id} ${current.order_message_id}`} {...frame}>
+          <ReviewCard
+            sms={current}
+            onSmsUpdated={handleSmsUpdated}
+            onIgnored={removeCurrent}
+            onOrderRemoved={() => fetchItems({ isSilent: true })}
+          />
+        </CardFrame>
       )}
+    </div>
+  );
+}
+
+// A card with the way to the ones before and after it: arrows, or a swipe.
+function CardFrame({ position, total, onPrev, onNext, children }) {
+  const touch = useRef(null);
+
+  function onTouchStart(e) {
+    // Not in a dialog that the card opened: React passes its events on too.
+    touch.current = e.currentTarget.contains(e.target)
+      ? { x: e.changedTouches[0].screenX, y: e.changedTouches[0].screenY } : null;
+  }
+
+  function onTouchEnd(e) {
+    if (!touch.current) return;
+    const t = e.changedTouches[0];
+    const dx = t.screenX - touch.current.x;
+    const dy = Math.abs(t.screenY - touch.current.y);
+    if (Math.abs(dx) > 70 && dy < 60) {
+      if (dx < 0) onNext?.();
+      else onPrev?.();
+    }
+  }
+
+  return (
+    <div
+      className="bg-white rounded-2xl border border-gray-200 overflow-hidden"
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
+    >
+      {children}
+
+      {/* Prev / position / next */}
+      <div className="flex items-center justify-between border-t border-gray-100 bg-gray-50 px-2 py-1.5">
+        <button
+          onClick={onPrev ?? undefined} disabled={!onPrev} aria-label="Previous"
+          className={`rounded-lg px-4 py-2 text-lg ${onPrev ? 'text-gray-600 hover:bg-gray-100' : 'text-gray-300'}`}
+        >‹</button>
+        <span className="text-xs font-semibold text-gray-500">{position} of {total}</span>
+        <button
+          onClick={onNext ?? undefined} disabled={!onNext} aria-label="Next"
+          className={`rounded-lg px-4 py-2 text-lg ${onNext ? 'text-gray-600 hover:bg-gray-100' : 'text-gray-300'}`}
+        >›</button>
+      </div>
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
 
-function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgnored }) {
+function ReviewCard({ sms, onSmsUpdated, onIgnored, onOrderRemoved }) {
   const { accounts, categories, confirmSMS, invalidate, closed_through } = useData();
   const toast = useToast();
 
@@ -191,7 +319,6 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
   // detail endpoint computes them; dismissing shows the normal confirm form.
   const [duplicates, setDuplicates] = useState([]);
   const [dupesDismissed, setDupesDismissed] = useState(false);
-  const touch = useRef({ x: 0, y: 0 });
 
   // Linked card: load the transaction and derive editable values from entries.
   useEffect(() => {
@@ -291,7 +418,7 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
     try {
       await api.ignoreMessage(sms.id);
       toast.success('Ignored');
-      onIgnored(sms.id);
+      onIgnored();
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -299,27 +426,8 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
     }
   }
 
-  function onTouchStart(e) {
-    touch.current = { x: e.changedTouches[0].screenX, y: e.changedTouches[0].screenY };
-  }
-
-  function onTouchEnd(e) {
-    const t = e.changedTouches[0];
-    const dx = t.screenX - touch.current.x;
-    const dy = Math.abs(t.screenY - touch.current.y);
-    if (Math.abs(dx) > 70 && dy < 60) {
-      if (dx < 0) onNext?.();
-      else onPrev?.();
-    }
-  }
-
-
   return (
-    <div
-      className="bg-white rounded-2xl border border-gray-200 overflow-hidden"
-      onTouchStart={onTouchStart}
-      onTouchEnd={onTouchEnd}
-    >
+    <>
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-4 pt-4">
         <div className="min-w-0">
@@ -329,7 +437,7 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
             {[sms.owner, sourceLabel(sms.source)].filter(Boolean).map((part) => ` · ${part}`).join('')}
           </p>
         </div>
-        <SMSStatusBadge status={effectiveSmsStatus(sms)} />
+        <SMSStatusBadge message={sms} />
       </div>
 
       {/* SMS body */}
@@ -360,6 +468,8 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
           </div>
         ) : values && (
           <div className="space-y-4">
+            {!isLinked && sms.order_message_id && <PaymentOrder orderId={sms.order_message_id} onChanged={onOrderRemoved} />}
+
             {!isLinked && duplicates.length > 0 && !dupesDismissed && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
                 <p className="text-xs font-semibold text-amber-800">
@@ -502,19 +612,6 @@ function ReviewCard({ sms, position, total, onPrev, onNext, onSmsUpdated, onIgno
           )}
         </div>
       </div>
-
-      {/* Prev / position / next */}
-      <div className="flex items-center justify-between border-t border-gray-100 bg-gray-50 px-2 py-1.5">
-        <button
-          onClick={onPrev ?? undefined} disabled={!onPrev}
-          className={`rounded-lg px-4 py-2 text-lg ${onPrev ? 'text-gray-600 hover:bg-gray-100' : 'text-gray-300'}`}
-        >‹</button>
-        <span className="text-xs font-semibold text-gray-500">{position} of {total}</span>
-        <button
-          onClick={onNext ?? undefined} disabled={!onNext}
-          className={`rounded-lg px-4 py-2 text-lg ${onNext ? 'text-gray-600 hover:bg-gray-100' : 'text-gray-300'}`}
-        >›</button>
-      </div>
-    </div>
+    </>
   );
 }

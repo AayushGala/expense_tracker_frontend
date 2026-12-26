@@ -16,8 +16,9 @@ import TransactionAmount from '../components/common/TransactionAmount';
 import HideAmountsToggle from '../components/common/HideAmountsToggle';
 import EmptyState from '../components/common/EmptyState';
 import LoadingSpinner from '../components/common/LoadingSpinner';
-import { formatDate, formatINR, MASKED_AMOUNT, transactionTypeLabel } from '../utils/formatters';
+import { formatDate, formatINR, MASKED_AMOUNT, transactionTitle, withoutTitle } from '../utils/formatters';
 import TypeIcon from '../components/common/TypeIcon';
+import OrderMark from '../components/orders/OrderMark';
 import { drilldownPath } from '../components/reports/MonthReview';
 import { ChangeChip, PACE_MIN_DAY, currentMonthKey } from '../components/reports/insightsUi';
 
@@ -274,12 +275,11 @@ function RecentTransactions({ transactions }) {
             <TypeIcon type={txn.type} />
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-gray-900 truncate">
-                {txn.notes || transactionTypeLabel(txn.type)}
+                {transactionTitle(txn)}
               </p>
               <p className="text-xs text-gray-400 mt-0.5">
-                {formatDate(txn.date)}
-                {txn.categoryNames?.length > 0 && ` · ${txn.categoryNames[0]}`}
-                {txn.platform && ` · ${txn.platform}`}
+                {[formatDate(txn.date), ...withoutTitle(transactionTitle(txn), [txn.description, txn.categoryNames?.[0], txn.platform])].join(' · ')}
+                <OrderMark txn={txn} />
               </p>
             </div>
             <TransactionAmount txn={txn} className="text-sm font-bold flex-shrink-0" />
@@ -310,11 +310,12 @@ function RecentTransactions({ transactions }) {
                     <TypeIcon type={txn.type} />
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-gray-900 truncate">
-                        {txn.notes || transactionTypeLabel(txn.type)}
+                        {transactionTitle(txn)}
                       </p>
-                      {(txn.accountNames?.length > 0 || txn.platform) && (
+                      {(txn.accountNames?.length > 0 || txn.platform || txn.has_order) && (
                         <p className="text-xs text-gray-400 truncate mt-0.5">
-                          {[txn.accountNames?.join(' · '), txn.platform].filter(Boolean).join(' · ')}
+                          {withoutTitle(transactionTitle(txn), [txn.description, txn.accountNames?.join(' · '), txn.platform]).join(' · ')}
+                          <OrderMark txn={txn} />
                         </p>
                       )}
                     </div>

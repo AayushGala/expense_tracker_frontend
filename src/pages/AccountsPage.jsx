@@ -79,15 +79,16 @@ function AccountLedger({ account, ledger, onEntryClick }) {
   return (
     <div className="space-y-2">
       {ledger.map((entry) => {
-        // Server ledger rows carry the transaction's notes/beneficiary; the
+        // Server ledger rows carry the transaction's texts; the
         // detail modal self-fetches the rest from this minimal seed.
-        const label = entry.notes || otherBeneficiary(entry.beneficiary);
+        const label = entry.notes || entry.description || otherBeneficiary(entry.beneficiary);
         const isDebit = entry.side === 'debit';
         const isPositive = isDebitNormal ? isDebit : !isDebit;
         const txn = {
           id: entry.transaction_id,
           date: entry.date,
           notes: entry.notes,
+          description: entry.description,
           beneficiary: entry.beneficiary,
         };
 

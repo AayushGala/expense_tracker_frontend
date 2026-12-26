@@ -107,7 +107,7 @@ export async function postSMS({ sender, body, receivedAt, deviceIdentifier = 'ph
  * Make a message look parsed, as the LLM would leave it. Takes the API's
  * field names: status, parsed_type, parsed_direction, parsed_amount (rupees),
  * parsed_date, parsed_account_id, parsed_to_account_id, parsed_category_id,
- * parse_confidence, parse_note.
+ * parse_confidence, parse_note, source, owner, order_state, parsed_raw.
  */
 export async function fakeParse(id, fields) {
   const columns = {
@@ -121,6 +121,12 @@ export async function fakeParse(id, fields) {
     parsed_category_id: 'parsed_category_id',
     parse_confidence: 'parse_confidence',
     parse_note: 'parse_note',
+    // An app's order mail: source 'email', the owner, the state, and the
+    // model's answer as JSON (merchant and platform are read from it).
+    source: 'source',
+    owner: 'owner',
+    order_state: 'order_state',
+    parsed_raw: 'parsed_raw',
   };
   const sets = [];
   const values = [];
@@ -139,6 +145,20 @@ export async function getMessage(id) {
 
 export async function getAccounts() {
   return (await getJSON('/api/bootstrap')).accounts;
+}
+
+// type: asset, liability or receivable.
+export async function createAccount({ name, type, owner = '' }) {
+  const { account_types: types } = await getJSON('/api/bootstrap');
+  const res = await apiFetch('/api/accounts', {
+    method: 'POST',
+    body: JSON.stringify({ name, owner, type_id: types.find((t) => t.name === type).id }),
+  });
+  return res.json();
+}
+
+export async function deleteAccount(id) {
+  await apiFetch(`/api/accounts/${id}`, { method: 'DELETE' });
 }
 
 export async function getCategories() {

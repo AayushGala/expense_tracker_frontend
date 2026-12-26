@@ -1,3 +1,6 @@
+import { orderStateLabel } from '../../utils/orders';
+import { effectiveSmsStatus } from '../../utils/sms';
+
 const STYLES = {
   pending:   'bg-gray-100 text-gray-600 ring-gray-200/60',
   parsed:    'bg-brand text-white ring-brand/20',
@@ -16,12 +19,16 @@ const LABELS = {
   held:      'Held',
 };
 
-export default function SMSStatusBadge({ status, className = '' }) {
+/** Where a message stands. An order says so in its own words. */
+export default function SMSStatusBadge({ message, className = '' }) {
+  const orderLabel = orderStateLabel(message);
+  // An order beside a payment in review is held, but it has found its payment.
+  const status = orderLabel && message.order_state === 'joined' ? 'confirmed' : effectiveSmsStatus(message);
   const style = STYLES[status] ?? 'bg-gray-50 text-gray-600 ring-gray-200/60';
-  const label = LABELS[status] ?? status;
+  const label = orderLabel ?? LABELS[status] ?? status;
   return (
     <span
-      className={`inline-flex items-center rounded-lg px-2 py-0.5 text-[11px] font-semibold ring-1 ${style} ${className}`}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-lg px-2 py-0.5 text-[11px] font-semibold ring-1 ${style} ${className}`}
     >
       {label}
     </span>

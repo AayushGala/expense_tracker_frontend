@@ -8,12 +8,15 @@ import { usePeople } from '../../hooks/useReportData';
 import CalendarPicker from '../common/CalendarPicker';
 import Select from '../common/Select';
 import PersonInput from '../forms/PersonInput';
+import OrderReview from '../orders/OrderReview';
+import PaymentOrder from '../orders/PaymentOrder';
 import SMSStatusBadge from './SMSStatusBadge';
 import {
   inputClass, labelClass, errorClass, accountOption, categoryOptions,
 } from '../../utils/formStyles';
 import { beneficiaryLabel, formatDate, formatINR } from '../../utils/formatters';
-import { effectiveSmsStatus, sourceLabel } from '../../utils/sms';
+import { isOrder } from '../../utils/orders';
+import { sourceLabel } from '../../utils/sms';
 import { D, round2 } from '../../utils/money';
 
 const PREDEFINED_BENEFICIARIES = ['self', 'family'];
@@ -114,12 +117,46 @@ function drawerReducer(state, action) {
 }
 
 /**
- * Detail + confirm modal for an SMS. Shows the original body, the masked
+ * Detail of a message. An order gets its review card; any other message this
+ * detail + confirm form.
+ *
+ * Shows the original body, the masked
  * version sent to the LLM (for audit), and the parsed fields. When the SMS
  * is parsed and not yet linked, an editable confirm form lets the user
  * commit it as a transaction.
  */
-export default function SMSDetailDrawer({ sms, onSuccess, onClose, onViewLinkedTransaction }) {
+export default function SMSDetailDrawer({ onChanged, ...props }) {
+  // Never the confirm form for an order: that would count its payment twice.
+  if (isOrder(props.sms)) return <OrderDrawer {...props} onChanged={onChanged} />;
+  return <PaymentDrawer {...props} />;
+}
+
+function OrderDrawer({ sms, onSuccess, onChanged }) {
+  const toast = useToast();
+
+  async function handleReparse() {
+    try {
+      await api.reparseMessage(sms.id);
+      toast.success('Message queued for parsing');
+      onSuccess?.();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <OrderReview message={sms} onChanged={(isHandled) => (isHandled ? onSuccess?.() : onChanged?.())} />
+      {!sms.transaction_id && !sms.payment_message_id && (
+        <button type="button" onClick={handleReparse} className="text-xs font-medium text-gray-400 hover:text-gray-600">
+          ↻ Reparse
+        </button>
+      )}
+    </div>
+  );
+}
+
+function PaymentDrawer({ sms, onSuccess, onClose, onViewLinkedTransaction }) {
   const { accounts, categories, confirmSMS } = useData();
   const navigate = useNavigate();
   const toast = useToast();
@@ -297,7 +334,7 @@ export default function SMSDetailDrawer({ sms, onSuccess, onClose, onViewLinkedT
             {[sms.owner, sourceLabel(sms.source)].filter(Boolean).map((part) => <span key={part}> · {part}</span>)}
           </p>
         </div>
-        <SMSStatusBadge status={effectiveSmsStatus(sms)} />
+        <SMSStatusBadge message={sms} />
       </div>
 
       {/* Original SMS body */}
@@ -338,6 +375,8 @@ export default function SMSDetailDrawer({ sms, onSuccess, onClose, onViewLinkedT
           )}
         </div>
       )}
+
+      {!isLinked && sms.order_message_id && <PaymentOrder orderId={sms.order_message_id} onChanged={onSuccess} />}
 
       {canConfirm && (
         <div className="border-t border-gray-100 pt-4">

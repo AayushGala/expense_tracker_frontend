@@ -16,10 +16,11 @@ import Card from '../components/common/Card';
 import TransactionDetail from '../components/transactions/TransactionDetail';
 import TransactionSummary from '../components/transactions/TransactionSummary';
 import SavedViews from '../components/transactions/SavedViews';
-import { formatDate, transactionTypeLabel } from '../utils/formatters';
+import { formatDate, transactionTitle, withoutTitle } from '../utils/formatters';
 import { getThisMonthRange } from '../utils/datePresets';
 import { downloadBlob, csvTimestamp } from '../utils/transactionCsv';
 import TypeIcon from '../components/common/TypeIcon';
+import OrderMark from '../components/orders/OrderMark';
 
 // ---------------------------------------------------------------------------
 // Sort header button (desktop table)
@@ -107,12 +108,13 @@ function TransactionRow({ txn, onClick }) {
           <TypeIcon type={txn.type} />
           <div className="min-w-0">
             <p className="text-sm font-semibold text-gray-900 break-words">
-              {txn.notes || transactionTypeLabel(txn.type)}
+              {transactionTitle(txn)}
               <InvolvesTag txn={txn} />
             </p>
-            {(txn.accountNames?.length > 0 || txn.platform) && (
+            {(txn.accountNames?.length > 0 || txn.platform || txn.has_order) && (
               <p className="text-xs text-gray-400 break-words mt-0.5">
-                {[txn.accountNames?.join(' · '), txn.platform].filter(Boolean).join(' · ')}
+                {withoutTitle(transactionTitle(txn), [txn.description, txn.accountNames?.join(' · '), txn.platform]).join(' · ')}
+                <OrderMark txn={txn} />
               </p>
             )}
           </div>
@@ -154,13 +156,12 @@ function TransactionCard({ txn, onClick }) {
       <TypeIcon type={txn.type} />
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-gray-900 break-words">
-          {txn.notes || transactionTypeLabel(txn.type)}
+          {transactionTitle(txn)}
           <InvolvesTag txn={txn} />
         </p>
         <p className="text-xs text-gray-400 mt-0.5 break-words">
-          {formatDate(txn.date)}
-          {txn.categoryNames?.length > 0 && ` · ${txn.categoryNames[0]}`}
-          {txn.platform && ` · ${txn.platform}`}
+          {[formatDate(txn.date), ...withoutTitle(transactionTitle(txn), [txn.description, txn.categoryNames?.[0], txn.platform])].join(' · ')}
+          <OrderMark txn={txn} />
         </p>
       </div>
       <TransactionAmount txn={txn} className="text-sm font-bold flex-shrink-0" />

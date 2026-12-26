@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatINR, formatDate, transactionTypeLabel } from './formatters';
+import { formatINR, formatDate, transactionTypeLabel, transactionTitle, withoutTitle } from './formatters';
 
 // ---------------------------------------------------------------------------
 // formatINR
@@ -78,5 +78,24 @@ describe('transactionTypeLabel', () => {
 
   it('returns the raw type string for an unknown type', () => {
     expect(transactionTypeLabel('something_unknown')).toBe('something_unknown');
+  });
+});
+
+describe('transactionTitle', () => {
+  const txn = {
+    type: 'expense', notes: '', description: 'Swiggy', account_names: ['HSBC Card'], person_name: '', platform: 'Swiggy', category_name: 'Dining Out',
+  };
+  it('takes the note, then the merchant or order, then what else is known', () => {
+    expect(transactionTitle({ ...txn, notes: 'Team lunch' })).toBe('Team lunch');
+    expect(transactionTitle(txn)).toBe('Swiggy');
+    expect(transactionTitle({ ...txn, description: '' }, { merchant: 'RAZ*SWIGGY' })).toBe('RAZ*SWIGGY');
+    expect(transactionTitle({ ...txn, description: '', platform: '' })).toBe('Dining Out');
+    expect(transactionTitle({ type: 'expense' })).toBe('Expense');
+  });
+  it('names moved money after the account it went to', () => {
+    expect(transactionTitle({ ...txn, type: 'investment', description: '', account_names: ['Zerodha', 'HDFC Savings'] })).toBe('Zerodha');
+  });
+  it('does not say the title again in the second line', () => {
+    expect(withoutTitle('Swiggy', ['swiggy', 'HSBC Card', '', undefined, 'HSBC Card'])).toEqual(['HSBC Card']);
   });
 });

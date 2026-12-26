@@ -5,6 +5,7 @@ import { useUrlFilters } from '../hooks/useUrlFilters';
 import Card from '../components/common/Card';
 import Modal from '../components/common/Modal';
 import MultiSelect from '../components/common/MultiSelect';
+import Select from '../components/common/Select';
 import CalendarPicker from '../components/common/CalendarPicker';
 import EmptyState from '../components/common/EmptyState';
 import LoadingSpinner from '../components/common/LoadingSpinner';
@@ -12,7 +13,8 @@ import SMSStatusBadge from '../components/sms/SMSStatusBadge';
 import SMSDetailDrawer from '../components/sms/SMSDetailDrawer';
 import TransactionDetail from '../components/transactions/TransactionDetail';
 import { formatDate, formatINR } from '../utils/formatters';
-import { effectiveSmsStatus, sourceLabel } from '../utils/sms';
+import { sourceLabel } from '../utils/sms';
+import { ORDER_FILTERS, isOrder } from '../utils/orders';
 
 const STATUS_OPTIONS = [
   { value: 'pending',   label: 'Pending' },
@@ -23,6 +25,8 @@ const STATUS_OPTIONS = [
   // SMS kept but not parsed while "Use SMS" is off (email is the source).
   { value: 'held',      label: 'Held' },
 ];
+
+const ORDER_OPTIONS = [{ value: '', label: 'Payments and orders' }, ...ORDER_FILTERS];
 
 const PARSE_WINDOW_LABELS = {
   1: 'today',
@@ -35,6 +39,7 @@ const PARSE_WINDOW_LABELS = {
 const EMPTY_FILTERS = {
   statuses: [],     // default: show all statuses
   owners: [],
+  orders: '',       // a value of ORDER_FILTERS
   dateFrom: '',
   dateTo: '',
   search: '',
@@ -45,6 +50,7 @@ const EMPTY_FILTERS = {
 const FILTER_SCHEMA = {
   statuses: { array: true },
   owners:   { array: true },
+  orders:   {},
   dateFrom: {},
   dateTo:   {},
   search:   {},
@@ -97,7 +103,9 @@ export default function SMSPage() {
     setIsLoading(true);
     setError(null);
     const params = new URLSearchParams();
-    for (const s of filters.statuses) params.append('status', s);
+    const orderFilter = ORDER_FILTERS.find((f) => f.value === filters.orders);
+    for (const s of filters.statuses.length > 0 ? filters.statuses : orderFilter?.statuses ?? []) params.append('status', s);
+    for (const s of orderFilter?.states ?? []) params.append('order_state', s);
     for (const o of filters.owners) params.append('owner', o);
     if (filters.dateFrom) params.set('date_from', filters.dateFrom);
     if (filters.dateTo)   params.set('date_to',   filters.dateTo);
@@ -111,7 +119,7 @@ export default function SMSPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [filters.statuses, filters.owners, filters.dateFrom, filters.dateTo, debouncedSearch]);
+  }, [filters.statuses, filters.owners, filters.orders, filters.dateFrom, filters.dateTo, debouncedSearch]);
 
   useEffect(() => { fetchSms(); }, [fetchSms]);
 
@@ -156,6 +164,7 @@ export default function SMSPage() {
     return (
       filters.statuses.length > 0 ||
       filters.owners.length > 0 ||
+      filters.orders ||
       filters.dateFrom ||
       filters.dateTo ||
       filters.search
@@ -243,6 +252,12 @@ export default function SMSPage() {
             placeholder="All statuses"
             singularLabel="status"
             className="flex-1 min-w-[calc(50%-0.375rem)] sm:min-w-[160px] sm:flex-none"
+          />
+          <Select
+            value={filters.orders}
+            onChange={(e) => onFilterChange('orders', e.target.value)}
+            options={ORDER_OPTIONS}
+            className="flex-1 min-w-[calc(50%-0.375rem)] sm:min-w-[200px] sm:flex-none"
           />
           {ownerOptions.length > 0 && (
             <MultiSelect
@@ -341,7 +356,7 @@ export default function SMSPage() {
       <Modal
         isOpen={selectedSms !== null}
         onClose={() => setSelectedSms(null)}
-        title="Confirm SMS as Transaction"
+        title={isOrder(selectedSms) ? 'Order' : 'Confirm SMS as Transaction'}
         maxWidth="max-w-lg"
       >
         {selectedSms && (
@@ -349,6 +364,7 @@ export default function SMSPage() {
             sms={selectedSms}
             onClose={() => setSelectedSms(null)}
             onSuccess={() => { setSelectedSms(null); fetchSms(); }}
+            onChanged={fetchSms}
             onViewLinkedTransaction={(txnId) => {
               if (txnId) {
                 setSelectedSms(null);
@@ -398,7 +414,7 @@ function SMSRow({ sms, onClick }) {
       <td className="py-3 px-3 text-sm text-gray-700 whitespace-nowrap">{sms.sender}</td>
       <td className="py-3 px-3 text-sm text-gray-600 max-w-md break-words">{bodyPreview(sms.body, 100)}</td>
       <td className="py-3 px-3 text-xs text-gray-500 whitespace-nowrap">{[sms.owner, sourceLabel(sms.source)].filter(Boolean).join(' · ') || '—'}</td>
-      <td className="py-3 px-3"><SMSStatusBadge status={effectiveSmsStatus(sms)} /></td>
+      <td className="py-3 px-3"><SMSStatusBadge message={sms} /></td>
       <td className="py-3 pl-3 pr-5 text-right text-sm font-medium text-gray-700 tabular-nums whitespace-nowrap">
         {sms.parsed_amount ? formatINR(sms.parsed_amount) : '—'}
       </td>
@@ -425,7 +441,7 @@ function SMSCard({ sms, onClick }) {
             <span className="text-[10px] text-gray-400">· {[sms.owner, sourceLabel(sms.source)].filter(Boolean).join(' · ')}</span>
           )}
         </div>
-        <SMSStatusBadge status={effectiveSmsStatus(sms)} />
+        <SMSStatusBadge message={sms} />
       </div>
       <p className="text-xs text-gray-600 break-words">{bodyPreview(sms.body, 140)}</p>
       <div className="flex items-center justify-end">

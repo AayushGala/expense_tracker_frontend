@@ -40,6 +40,37 @@ export function transactionTypeLabel(type) {
   return labels[type] ?? type;
 }
 
+// Money between the household's own accounts: what matters is where it went.
+const MOVE_TYPES = new Set(['transfer', 'bill_payment', 'investment']);
+
+// What to call a transaction: what a person wrote about it, else its merchant
+// or order, else for money moved the account it went to. `message`, when
+// known, can supply a missing merchant. Takes an API row or detail.
+export function transactionTitle(txn, message) {
+  return [
+    txn.notes,
+    txn.description,
+    // The server lists the receiving account first.
+    MOVE_TYPES.has(txn.type) ? txn.account_names?.[0] : '',
+    message?.merchant,
+    txn.person_name,
+    txn.platform,
+    txn.category_name,
+  ].map((text) => (text ?? '').trim()).find(Boolean) ?? transactionTypeLabel(txn.type);
+}
+
+// The parts of a row's second line that the title does not say already; the
+// description is one of them when a note took its place in the title.
+export function withoutTitle(title, parts) {
+  const seen = new Set([title.trim().toLowerCase()]);
+  return parts.filter((part) => {
+    const key = (part ?? '').trim().toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 // Beneficiaries are stored as the keys 'self' / 'family' or a typed name;
 // show them capitalised ("Self", "Family").
 export function beneficiaryLabel(value) {

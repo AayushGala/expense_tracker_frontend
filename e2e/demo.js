@@ -12,24 +12,24 @@
  */
 import {
   resetState, getToken, getAccounts, getCategories, createAccount, createExpense, createSplitExpense,
-  saveBudget, postSMS, fakeParse,
+  saveBudget, setOwners, postSMS, fakeParse,
 } from './helpers/api.js';
 
 const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 const now = new Date();
 const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 
-async function post(path, body, method = 'POST') {
+async function post(path, body) {
   const res = await fetch(`${API_BASE}${path}`, {
-    method,
+    method: 'POST',
     headers: { Authorization: `Bearer ${await getToken()}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`${method} ${path}: ${await res.text()}`);
+  if (!res.ok) throw new Error(`POST ${path}: ${await res.text()}`);
 }
 
 await resetState();
-await post('/api/settings/owners', { value: 'Asha,Ravi' }, 'PUT');
+await setOwners('Asha,Ravi');
 
 const existing = await getAccounts();
 const account = async (name, type, owner) => existing.find((a) => a.name === name) ?? createAccount({ name, type, owner });

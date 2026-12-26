@@ -157,6 +157,11 @@ export async function createAccount({ name, type, owner = '' }) {
   return res.json();
 }
 
+// owners: names, comma-separated; '' for a household without any.
+export async function setOwners(owners) {
+  await apiFetch('/api/settings/owners', { method: 'PUT', body: JSON.stringify({ value: owners }) });
+}
+
 // limit: rupees; period: month or year; fromMonth: YYYY-MM, this month if left out.
 export async function saveBudget(categoryId, { limit, period = 'month', fromMonth }) {
   const res = await apiFetch(`/api/budgets/${categoryId}`, {

@@ -4,6 +4,7 @@ import api from '../api/client';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { useHideAmounts } from '../hooks/useHideAmounts';
+import { useOwners } from '../hooks/useOwners';
 import Card from '../components/common/Card';
 import Modal from '../components/common/Modal';
 import Select from '../components/common/Select';
@@ -14,7 +15,7 @@ import { formatDate, formatINR, MASKED_AMOUNT } from '../utils/formatters';
 import { labelClass, errorClass, categoryOptions } from '../utils/formStyles';
 import { D, round2, sum } from '../utils/money';
 import {
-  balanceSentence, groupByPerson, settlingAmount, SETTLE_GROUPS, SETTLE_MODES,
+  balanceSentence, groupByPerson, needsOwner, receivableOf, settlingAmount, SETTLE_GROUPS, SETTLE_MODES,
 } from '../utils/people';
 
 // Each mode records one movement in the person's balance, server-side.
@@ -228,6 +229,7 @@ function PersonCard({ person, money, onSettle }) {
 
 function SettleModal({ person, mode, onClose }) {
   const { accounts, categories, loadData } = useData();
+  const { owners } = useOwners();
   const toast = useToast();
   const action = MODES[mode];
   const fullAmount = settlingAmount(mode, person.balance);
@@ -239,6 +241,7 @@ function SettleModal({ person, mode, onClose }) {
   const [date, setDate] = useState(todayLocal());
   const [accountId, setAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [owner, setOwner] = useState('');
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
 
@@ -277,6 +280,7 @@ function SettleModal({ person, mode, onClose }) {
         ...(mode === 'money' ? { to_account_id: parseInt(accountId, 10) } : {}),
         ...(mode === 'money_out' || mode === 'paid_for_them' ? { from_account_id: parseInt(accountId, 10) } : {}),
         ...((mode === 'paid_for_me' || mode === 'paid_for_them') && categoryId ? { category_id: parseInt(categoryId, 10) } : {}),
+        ...receivableOf(mode, owner, accounts),
       });
       const balance = D(result.balance);
       toast.success(balance.isZero() ? `Settled with ${person.name}` : balanceSentence(person.name, balance));
@@ -339,6 +343,19 @@ function SettleModal({ person, mode, onClose }) {
               placeholder={mode === 'paid_for_me' ? 'Select category' : 'Not recorded'}
             />
             {errors.category && <p className={errorClass}>{errors.category}</p>}
+          </div>
+        )}
+
+        {/* The other modes take the owner from the account picked. */}
+        {owners.length > 0 && needsOwner(mode) && (
+          <div>
+            <label className={labelClass}>Owner</label>
+            <Select
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+              options={owners.map((o) => ({ value: o, label: o }))}
+              placeholder="Unassigned"
+            />
           </div>
         )}
 

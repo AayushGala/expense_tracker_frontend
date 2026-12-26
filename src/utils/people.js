@@ -76,6 +76,21 @@ export const SETTLE_MODES = [
 
 export const SETTLE_GROUPS = [['in', 'They → you'], ['out', 'You → them'], ['off', 'Forgive']];
 
+/** No money of ours moves, so no account says whose balance it is. */
+export const needsOwner = (mode) => mode === 'paid_for_me' || mode === 'write_off';
+
+/**
+ * What settling with `mode` says about whose balance it is: the receivable
+ * account of `owner`. Empty when the money's account says it, or when the
+ * owner has none: then the server chooses.
+ */
+export function receivableOf(mode, owner, accounts) {
+  const account = needsOwner(mode) && owner
+    ? accounts.find((a) => a.type === 'receivable' && a.owner === owner)
+    : null;
+  return account ? { receivable_account_id: account.id } : {};
+}
+
 // The amount that brings the balance to zero with this mode (ZERO if none).
 export function settlingAmount(mode, balance) {
   if (mode === 'write_off') return balance.abs();

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import {
-  resetState, getAccounts, getCategories, createSplitExpense,
+  resetState, getAccounts, getCategories, createAccount, createSplitExpense, deleteAccount,
+  getTransaction, listTransactions, setOwners,
 } from '../helpers/api.js';
 import { pickFromDropdown } from '../helpers/ui.js';
 
@@ -96,4 +97,54 @@ test('paying for someone from the People page raises their balance without count
   await page.goto('/transactions');
   await expect(page.getByText('Spent (self)').locator('..').getByText('₹0.00')).toBeVisible();
   await expect(page.getByText('To person').first()).toBeVisible();
+});
+
+test.describe('with two owners', () => {
+  let dues;
+
+  test.beforeEach(async () => {
+    await setOwners('Asha,Ravi');
+    dues = [];
+    for (const owner of ['Asha', 'Ravi']) dues.push(await createAccount({ name: `${owner} dues`, type: 'receivable', owner }));
+  });
+
+  test.afterEach(async () => {
+    await resetState();
+    await setOwners('');
+    for (const account of dues) await deleteAccount(account.id);
+  });
+
+  test('what someone paid for us, and a write-off, are booked with the owner that was picked', async ({ page }) => {
+    const accounts = await getAccounts();
+    const groceries = (await getCategories()).find((c) => c.name === 'Groceries');
+    await createSplitExpense({
+      totalAmount: '600', myShare: '0', accountId: accounts.find((a) => a.name === 'HDFC Savings').id, categoryId: groceries.id,
+      receivableAccountId: dues[1].id, shares: [{ person_name: 'Meera', amount: '600' }],
+    });
+    const bookedTo = async (note) => {
+      const txn = (await listTransactions()).find((t) => t.notes.startsWith(note));
+      return (await getTransaction(txn.id)).entries.map((e) => e.account_id).filter(Boolean);
+    };
+    const dialog = page.getByRole('dialog');
+
+    await page.goto('/people');
+    await page.getByRole('button', { name: 'I owe them' }).click();
+    await dialog.locator('input[type="number"]').fill('200');
+    await pickFromDropdown(page, dialog.getByRole('button', { name: 'Select category' }), 'Groceries');
+    await pickFromDropdown(page, dialog.getByRole('button', { name: 'Unassigned' }), 'Ravi');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Meera owes you ₹400.00.')).toBeVisible();
+    expect(await bookedTo('Paid for me by')).toEqual([dues[1].id]);
+
+    await page.getByRole('button', { name: 'Write off' }).click();
+    await pickFromDropdown(page, dialog.getByRole('button', { name: 'Unassigned' }), 'Ravi');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Settled with Meera')).toBeVisible();
+    expect(await bookedTo('Written off')).toEqual([dues[1].id]);
+
+    // Money says whose it is by its account.
+    await page.getByRole('button', { name: /^Settled/ }).click();
+    await page.getByRole('button', { name: 'Money sent' }).click();
+    await expect(dialog.getByText('Owner', { exact: true })).toHaveCount(0);
+  });
 });

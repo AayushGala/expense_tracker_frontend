@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupByPerson, balanceOf, balanceSentence } from './people';
+import { groupByPerson, balanceOf, balanceSentence, receivableOf } from './people';
 import { D } from './money';
 
 const rows = [
@@ -41,5 +41,22 @@ describe('balanceSentence', () => {
     expect(balanceSentence('Aditi', D(200))).toBe('Aditi owes you ₹200.00.');
     expect(balanceSentence('Aditi', D(-300))).toBe('You owe Aditi ₹300.00.');
     expect(balanceSentence('Aditi', D(0))).toBe('No balance with Aditi.');
+  });
+});
+
+describe('receivableOf', () => {
+  const accounts = [
+    { id: 5, type: 'receivable', owner: '' }, { id: 6, type: 'asset', owner: 'Ravi' }, { id: 7, type: 'receivable', owner: 'Ravi' },
+  ];
+
+  it('names the owner’s receivable account when no money moved', () => {
+    expect(receivableOf('paid_for_me', 'Ravi', accounts)).toEqual({ receivable_account_id: 7 });
+    expect(receivableOf('write_off', 'Ravi', accounts)).toEqual({ receivable_account_id: 7 });
+  });
+
+  it('leaves it to the server when the money’s account says it, or nobody is named', () => {
+    expect(receivableOf('money', 'Ravi', accounts)).toEqual({});
+    expect(receivableOf('paid_for_me', '', accounts)).toEqual({});
+    expect(receivableOf('write_off', 'Asha', accounts)).toEqual({});
   });
 });

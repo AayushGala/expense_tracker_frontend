@@ -15,7 +15,7 @@ import {
 } from '../../utils/formValidators';
 import { D, ZERO, round2 } from '../../utils/money';
 import {
-  balanceOf, balanceSentence, settlingAmount, SETTLE_GROUPS, SETTLE_MODES,
+  balanceOf, balanceSentence, needsOwner, receivableOf, settlingAmount, SETTLE_GROUPS, SETTLE_MODES,
 } from '../../utils/people';
 
 // The People form: one movement in a person's running balance (positive:
@@ -120,10 +120,7 @@ export default function ReimbursementForm({ values, errors, dispatch, onSubmit, 
         date: values.date,
         ...target,
         ...(forCategory ? { category_id: forCategory } : {}),
-        // No account moved money, so say whose receivable it is.
-        ...((mode === 'paid_for_me' || mode === 'write_off') && ownerReceivable
-          ? { receivable_account_id: ownerReceivable.id }
-          : {}),
+        ...receivableOf(mode, values.owner, accounts),
         notes: (values.notes ?? '').trim(),
       });
       return;
@@ -285,7 +282,7 @@ export default function ReimbursementForm({ values, errors, dispatch, onSubmit, 
       </div>
 
       {/* Money modes take the owner from the account picked. */}
-      {owners.length > 0 && (isEditing || mode === 'paid_for_me' || mode === 'write_off') && (
+      {owners.length > 0 && (isEditing || needsOwner(mode)) && (
         <div>
           <label className={labelClass}>Owner</label>
           <Select

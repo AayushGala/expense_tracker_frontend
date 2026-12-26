@@ -53,6 +53,13 @@ export function useAccounts() {
     return set;
   }, [data]);
 
+  // Nothing recorded, so nothing to check. Only what the server says so of: it
+  // leaves out inactive accounts, and before it answers nothing is known.
+  const isUnused = useCallback(
+    (accountId) => balances.has(accountId) && !accountsWithEntries.has(accountId),
+    [balances, accountsWithEntries]
+  );
+
   const getAccountBalance = useCallback(
     (accountId) => balances.get(accountId) ?? ZERO,
     [balances]
@@ -65,6 +72,8 @@ export function useAccounts() {
     netWorth,
     getAccountBalance,
     accountsWithEntries,
+    isUnused,
+    hasBalances: data !== null,
     isLoading,
   };
 }

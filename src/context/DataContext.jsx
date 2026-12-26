@@ -19,6 +19,8 @@ const initialState = {
   // Bumped after every transaction mutation so server-backed hooks (list,
   // balances, reports, summary) refetch.
   dataVersion: 0,
+  // Accounts made here that the Accounts page has not shown yet.
+  addedAccountIds: [],
 };
 
 const SET_DATA            = 'SET_DATA';
@@ -26,6 +28,7 @@ const SET_LOADING         = 'SET_LOADING';
 const SET_ERROR           = 'SET_ERROR';
 const BUMP_VERSION        = 'BUMP_VERSION';
 const ADD_ACCOUNT         = 'ADD_ACCOUNT';
+const ACCOUNTS_SHOWN      = 'ACCOUNTS_SHOWN';
 const UPDATE_ACCOUNT      = 'UPDATE_ACCOUNT';
 const DELETE_ACCOUNT      = 'DELETE_ACCOUNT';
 const ADD_CATEGORY        = 'ADD_CATEGORY';
@@ -56,7 +59,14 @@ function dataReducer(state, action) {
     // --- Accounts ---
 
     case ADD_ACCOUNT:
-      return { ...state, accounts: [...state.accounts, action.payload] };
+      return {
+        ...state,
+        accounts: [...state.accounts, action.payload],
+        addedAccountIds: [...state.addedAccountIds, action.payload.id],
+      };
+
+    case ACCOUNTS_SHOWN:
+      return { ...state, addedAccountIds: [] };
 
     case UPDATE_ACCOUNT: {
       const { id, data } = action.payload;
@@ -199,6 +209,8 @@ export function DataProvider({ children }) {
     return result;
   }, []);
 
+  const markAccountsShown = useCallback(() => dispatch({ type: ACCOUNTS_SHOWN }), []);
+
   const updateAccount = useCallback(async (id, data) => {
     const result = await api.updateAccount(id, data);
     dispatch({ type: UPDATE_ACCOUNT, payload: { id, data: result } });
@@ -299,6 +311,7 @@ export function DataProvider({ children }) {
     updateTransaction,
     deleteTransaction,
     addAccount,
+    markAccountsShown,
     updateAccount,
     deleteAccount,
     addCategory,
@@ -315,7 +328,7 @@ export function DataProvider({ children }) {
   }), [
     state, loadData, invalidate,
     addTransaction, updateTransaction, deleteTransaction,
-    addAccount, updateAccount, deleteAccount,
+    addAccount, markAccountsShown, updateAccount, deleteAccount,
     addCategory, updateCategory, deleteCategory,
     confirmSMS,
     addAccountType, updateAccountType, deleteAccountType,

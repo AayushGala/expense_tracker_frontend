@@ -28,6 +28,8 @@ test('hiding amounts on the Dashboard survives a reload and applies to Accounts 
   await expect(page.getByText(/₹\d/)).toHaveCount(0);
 
   await page.goto('/accounts');
+  // Without transactions every account is unused.
+  await page.getByRole('button', { name: /^Unused/ }).click();
   await expect(page.getByText('HDFC Savings')).toBeVisible();
   await expect(page.getByText(/₹\d/)).toHaveCount(0);
 

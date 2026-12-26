@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useAccounts } from '../hooks/useAccounts';
 import { useHideAmounts } from '../hooks/useHideAmounts';
 import { useApiResource } from '../hooks/useApiResource';
@@ -10,6 +10,7 @@ import { sum, ZERO } from '../utils/money';
 import Card from '../components/common/Card';
 import AmountDisplay from '../components/common/AmountDisplay';
 import HideAmountsToggle from '../components/common/HideAmountsToggle';
+import Fold from '../components/common/Fold';
 import EmptyState from '../components/common/EmptyState';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import Modal from '../components/common/Modal';
@@ -219,19 +220,25 @@ function AccountSection({ title, accounts, getBalance, onAccountClick, balanceSu
           <p className="text-sm text-gray-400">No {title.toLowerCase()} accounts yet.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-          {accounts.map((account) => (
-            <AccountCard
-              key={account.id}
-              account={account}
-              balance={getBalance(account.id)}
-              hidden={hidden}
-              onClick={onAccountClick}
-            />
-          ))}
-        </div>
+        <AccountGrid accounts={accounts} getBalance={getBalance} hidden={hidden} onAccountClick={onAccountClick} />
       )}
     </section>
+  );
+}
+
+function AccountGrid({ accounts, getBalance, hidden, onAccountClick }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+      {accounts.map((account) => (
+        <AccountCard
+          key={account.id}
+          account={account}
+          balance={getBalance(account.id)}
+          hidden={hidden}
+          onClick={onAccountClick}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -240,14 +247,21 @@ function AccountSection({ title, accounts, getBalance, onAccountClick, balanceSu
 // ---------------------------------------------------------------------------
 
 export default function AccountsPage() {
-  const { isLoading, dataVersion } = useData();
-  const { accountsByType, getAccountBalance } = useAccounts();
+  const { isLoading, dataVersion, addedAccountIds, markAccountsShown } = useData();
+  const {
+    accountsByType, getAccountBalance, isUnused, hasBalances, isLoading: balancesLoading,
+  } = useAccounts();
   const { owners, ownerOptions } = useOwners();
   const [hideAmounts, toggleHideAmounts] = useHideAmounts();
 
   const [ledgerAccount, setLedgerAccount] = useState(null); // account object | null
   const [selectedTxn, setSelectedTxn] = useState(null);
   const [ownerFilter, setOwnerFilter] = useState('');
+
+  // An account that was just added has no entries, but is what someone comes to
+  // see: it stays above the fold until the page is left.
+  const [justAdded] = useState(() => new Set(addedAccountIds));
+  useEffect(() => { markAccountsShown(); }, [markAccountsShown]);
 
   // Filter accounts by owner when a filter is active
   const filteredByType = useMemo(() => {
@@ -260,6 +274,19 @@ export default function AccountsPage() {
     }
     return result;
   }, [accountsByType, ownerFilter]);
+
+  const { used, added, unused } = useMemo(() => {
+    const groups = { used: {}, added: [], unused: [] };
+    for (const { key } of ACCOUNT_SECTIONS) {
+      groups.used[key] = [];
+      for (const account of filteredByType[key] ?? []) {
+        if (!isUnused(account.id)) groups.used[key].push(account);
+        else if (justAdded.has(account.id)) groups.added.push(account);
+        else groups.unused.push(account);
+      }
+    }
+    return groups;
+  }, [filteredByType, isUnused, justAdded]);
 
   // Pre-compute section totals. Balances are Decimals — the `+` operator
   // would silently produce string concatenation (Decimal.valueOf returns a
@@ -369,18 +396,43 @@ export default function AccountsPage() {
         </div>
       </Card>
 
-      {/* Sections */}
-      {ACCOUNT_SECTIONS.map(({ key, label }) => (
-        <AccountSection
-          key={key}
-          title={label}
-          accounts={filteredByType[key] ?? []}
-          getBalance={getAccountBalance}
-          onAccountClick={handleAccountClick}
-          balanceSummary={sectionTotals[key]}
-          hidden={hideAmounts}
-        />
-      ))}
+      {/* Sections. Until the balances are there nobody knows what is unused. */}
+      {balancesLoading && !hasBalances ? (
+        <div className="py-10 flex justify-center"><LoadingSpinner size="h-8 w-8" /></div>
+      ) : (
+        <>
+          {ACCOUNT_SECTIONS.map(({ key, label }) => (
+            // Empty only because all of it is further down: no word about it.
+            (used[key].length > 0 || (filteredByType[key] ?? []).length === 0) && (
+              <AccountSection
+                key={key}
+                title={label}
+                accounts={used[key]}
+                getBalance={getAccountBalance}
+                onAccountClick={handleAccountClick}
+                balanceSummary={sectionTotals[key]}
+                hidden={hideAmounts}
+              />
+            )
+          ))}
+
+          {added.length > 0 && (
+            <AccountSection
+              title="Just added"
+              accounts={added}
+              getBalance={getAccountBalance}
+              onAccountClick={handleAccountClick}
+              hidden={hideAmounts}
+            />
+          )}
+
+          {unused.length > 0 && (
+            <Fold title={`Unused (${unused.length})`} text="Nothing recorded, so nothing to check">
+              <AccountGrid accounts={unused} getBalance={getAccountBalance} hidden={hideAmounts} onAccountClick={handleAccountClick} />
+            </Fold>
+          )}
+        </>
+      )}
 
       {/* Account Ledger modal */}
       <Modal

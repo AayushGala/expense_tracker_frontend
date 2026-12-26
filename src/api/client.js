@@ -176,6 +176,16 @@ const api = {
   saveBudget: (categoryId, data) => request('PUT', `/api/budgets/${categoryId}`, data),
   deleteBudget: (categoryId) => request('DELETE', `/api/budgets/${categoryId}`),
 
+  // Investments: what everyone holds and what it is worth. Amounts stay
+  // decimal strings: go through utils/investments.
+  getHoldings: () => request('GET', '/api/investments/holdings'),
+  getValuations: () => request('GET', '/api/investments/valuations'),
+  getInvestmentChecks: () => request('GET', '/api/investments/checks'),
+  // Asks the price sources now; takes about a second for each stock.
+  refreshPrices: () => request('POST', '/api/investments/prices/refresh'),
+  setYahooSymbol: (isin, symbol) =>
+    request('PUT', `/api/investments/securities/${encodeURIComponent(isin)}`, { yahoo_symbol: symbol }),
+
   // Account aggregates.
   getAccountBalances: () => request('GET', '/api/accounts/balances'),
   getAccountLedger: (id) => request('GET', `/api/accounts/${id}/ledger`),

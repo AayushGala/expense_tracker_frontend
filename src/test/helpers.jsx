@@ -92,6 +92,13 @@ export function createMockApi(overrides = {}) {
     getBudgetSuggestions: vi.fn().mockResolvedValue({ suggestions: [] }),
     saveBudget: vi.fn().mockResolvedValue({}),
     deleteBudget: vi.fn().mockResolvedValue(null),
+    getHoldings: vi.fn().mockResolvedValue({ owners: [], usd_inr: null }),
+    getValuations: vi.fn().mockResolvedValue({ owners: [] }),
+    getInvestmentChecks: vi.fn().mockResolvedValue({
+      differences: [], mails: [], no_price_source: [], prices: { last_run: '', last_status: '' },
+    }),
+    refreshPrices: vi.fn().mockResolvedValue({ date: '2026-12-24', priced: 0, failed: [] }),
+    setYahooSymbol: vi.fn().mockResolvedValue(null),
     getAccountBalances: vi.fn().mockResolvedValue({ balances: [], net_worth: '0.00', by_type: { asset: '0.00', liability: '0.00', receivable: '0.00' } }),
     getAccountLedger: vi.fn().mockResolvedValue({ account_id: null, type: null, entries: [] }),
     createTransaction: vi.fn().mockResolvedValue({ id: 1, tags: [], entries: [], shares: [] }),

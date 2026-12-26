@@ -69,6 +69,16 @@ function IconPeople() {
   );
 }
 
+function IconBudgets() {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1" />
+    </svg>
+  );
+}
+
 function IconMore() {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
@@ -93,6 +103,7 @@ function IconPlus() {
 const MORE_ITEMS = [
   { to: '/accounts',    label: 'Accounts',    Icon: IconWallet },
   { to: '/people',      label: 'People',      Icon: IconPeople },
+  { to: '/budgets',     label: 'Budgets',     Icon: IconBudgets },
   { to: '/reports',     label: 'Reports',     Icon: IconBarChart },
   { to: '/settings',    label: 'Settings',    Icon: IconSettings },
 ];

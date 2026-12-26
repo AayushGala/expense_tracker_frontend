@@ -15,7 +15,7 @@ const PASSWORD = process.env.E2E_PASSWORD || 'e2e_password_123';
 // The e2e server's database (go/scripts/e2e.sh prints it), for what no API
 // offers: faking an LLM parse and clearing messages.
 const DB_PATH = process.env.E2E_DB
-  || resolve(import.meta.dirname, '../../expense_tracker_v2/go/data/e2e/tracker.db');
+  || resolve(import.meta.dirname, '../../../expense_tracker_v2/go/data/e2e/tracker.db');
 
 let cachedToken = null;
 
@@ -86,7 +86,7 @@ export async function resetState() {
     await apiFetch(`/api/transactions/${t.id}`, { method: 'DELETE' });
   }
 
-  withDB((db) => db.exec('DELETE FROM messages'));
+  withDB((db) => db.exec('DELETE FROM messages; DELETE FROM budgets'));
 }
 
 // What the phone's SMS forwarder sends.
@@ -155,6 +155,19 @@ export async function createAccount({ name, type, owner = '' }) {
     body: JSON.stringify({ name, owner, type_id: types.find((t) => t.name === type).id }),
   });
   return res.json();
+}
+
+// limit: rupees; period: month or year; fromMonth: YYYY-MM, this month if left out.
+export async function saveBudget(categoryId, { limit, period = 'month', fromMonth }) {
+  const res = await apiFetch(`/api/budgets/${categoryId}`, {
+    method: 'PUT',
+    body: JSON.stringify({ limit: String(limit), period, ...(fromMonth ? { from_month: fromMonth } : {}) }),
+  });
+  return res.json();
+}
+
+export async function getBudgets(month = '') {
+  return (await getJSON(`/api/budgets?month=${month}`)).budgets;
 }
 
 export async function deleteAccount(id) {

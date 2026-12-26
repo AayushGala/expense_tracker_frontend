@@ -3,11 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import Card from '../common/Card';
 import LoadingSpinner from '../common/LoadingSpinner';
 import EmptyState from '../common/EmptyState';
+import MonthPicker from '../common/MonthPicker';
 import { useMonthReview } from '../../hooks/useReportData';
 import { formatINR } from '../../utils/formatters';
 import {
   ChangeChip, SectionCard, ShareRow, TopTransactions,
-  PACE_MIN_DAY, currentMonthKey, monthLabel, shiftMonth,
+  PACE_MIN_DAY, monthLabel, shiftMonth,
 } from './insightsUi';
 
 const MAX_CHANGES = 4;
@@ -58,10 +59,6 @@ export default function MonthReview({ filters, onChange }) {
   );
   const { data, isLoading } = useMonthReview(apiFilters, filters.month);
 
-  const isCurrent = filters.month === currentMonthKey();
-  const firstMonth = data?.first_month;
-  const canGoBack = !firstMonth || filters.month > firstMonth;
-
   // Increases and decreases listed separately, so a one-off yearly payment
   // (insurance, tax) dropping out doesn't bury what went up.
   const changes = useMemo(() => {
@@ -75,7 +72,6 @@ export default function MonthReview({ filters, onChange }) {
     };
   }, [data]);
 
-  const setMonth = (month) => onChange({ month });
   const openCategory = (id) => navigate(drilldownPath(id, filters));
 
   const totals = data?.totals;
@@ -86,31 +82,7 @@ export default function MonthReview({ filters, onChange }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center min-h-[44px]">
-        <div className="flex items-center gap-1 min-w-0">
-          <button
-            type="button"
-            onClick={() => setMonth(shiftMonth(filters.month, -1))}
-            disabled={!canGoBack}
-            aria-label="Previous month"
-            className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-              <path fillRule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clipRule="evenodd" />
-            </svg>
-          </button>
-          <h2 className="text-base font-bold text-gray-900 min-w-[8.5rem] text-center">{monthLabel(filters.month)}</h2>
-          <button
-            type="button"
-            onClick={() => setMonth(shiftMonth(filters.month, 1))}
-            disabled={isCurrent}
-            aria-label="Next month"
-            className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-              <path fillRule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clipRule="evenodd" />
-            </svg>
-          </button>
-        </div>
+        <MonthPicker month={filters.month} firstMonth={data?.first_month} onChange={(month) => onChange({ month })} />
       </div>
 
       {isLoading && !data ? (

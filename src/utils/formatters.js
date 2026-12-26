@@ -1,4 +1,4 @@
-import { D } from './money';
+import { D, Decimal } from './money';
 
 const inrFormatter = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -13,6 +13,16 @@ export function formatINR(amount) {
   if (amount == null || amount === '') return inrFormatter.format(0);
   const num = typeof amount === 'number' ? amount : D(amount).toNumber();
   return inrFormatter.format(num);
+}
+
+const wholeFormatter = new Intl.NumberFormat('en-IN', {
+  style: 'currency', currency: 'INR', maximumFractionDigits: 0,
+});
+
+// In whole rupees, for limits and what is left of them: "₹1,25,000".
+export function formatWholeINR(amount) {
+  const rupees = D(amount).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+  return wholeFormatter.format(rupees.isZero() ? 0 : rupees.toNumber());
 }
 
 // Shown in place of an amount while useHideAmounts is on.

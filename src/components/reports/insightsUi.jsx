@@ -38,6 +38,11 @@ export function currentMonthKey() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+/** `key` from the URL; the current month when it is none, or one to come. */
+export function knownMonth(key) {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(key) && key <= currentMonthKey() ? key : currentMonthKey();
+}
+
 /**
  * "+₹4,200 · +38%" chip. `goodWhenDown` for spending (less is better);
  * income/savings pass false. Missing average renders nothing.

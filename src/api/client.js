@@ -168,6 +168,14 @@ const api = {
   getTagCounts: () => request('GET', '/api/transactions/tag_counts'),
   getTransactionsCSV: (params) => requestBlob(`/api/transactions/export${qs(params)}`),
 
+  // Budgets: a limit per expense category, by the category's id. A change
+  // holds from `from_month` on (this month unless given); earlier months keep
+  // theirs. Amounts stay decimal strings: go through utils/budgets.
+  getBudgets: (month) => request('GET', `/api/budgets${qs({ month })}`),
+  getBudgetSuggestions: () => request('GET', '/api/budgets/suggestions'),
+  saveBudget: (categoryId, data) => request('PUT', `/api/budgets/${categoryId}`, data),
+  deleteBudget: (categoryId) => request('DELETE', `/api/budgets/${categoryId}`),
+
   // Account aggregates.
   getAccountBalances: () => request('GET', '/api/accounts/balances'),
   getAccountLedger: (id) => request('GET', `/api/accounts/${id}/ledger`),

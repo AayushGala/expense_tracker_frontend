@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatINR, formatDate, transactionTypeLabel, transactionTitle, withoutTitle } from './formatters';
+import { formatWholeINR, formatINR, formatDate, transactionTypeLabel, transactionTitle, withoutTitle } from './formatters';
 
 // ---------------------------------------------------------------------------
 // formatINR
@@ -97,5 +97,14 @@ describe('transactionTitle', () => {
   });
   it('does not say the title again in the second line', () => {
     expect(withoutTitle('Swiggy', ['swiggy', 'HSBC Card', '', undefined, 'HSBC Card'])).toEqual(['HSBC Card']);
+  });
+});
+
+describe('formatWholeINR', () => {
+  it('rounds half up to whole rupees, in Indian grouping', () => {
+    expect(formatWholeINR('125000.50')).toBe('₹1,25,001');
+    expect(formatWholeINR('799.49')).toBe('₹799');
+    expect(formatWholeINR('-0.20')).toBe('₹0');
+    expect(formatWholeINR(null)).toBe('₹0');
   });
 });

@@ -67,7 +67,8 @@ test('the page shows what is held, by group and by owner', async ({ page }) => {
   await expect(funds.nth(1)).toContainText('Ravi');
   await expect(funds.nth(1)).toContainText('−₹10,000 (−20.0%)');
   const stocks = page.getByRole('region', { name: 'Stocks and ETFs' }).getByRole('listitem');
-  await expect(stocks.nth(0)).toContainText('NIPPON INDIA ETF');
+  await expect(stocks.nth(0)).toContainText('Nippon India ETF Nifty 50 BeES');
+  await expect(stocks.nth(0)).toContainText('NIFTYBEES · 100 units');
   await expect(stocks.nth(0)).toContainText('+₹5,000 (+25.0%)');
   await expect(stocks.nth(1)).toContainText('No price');
   await expect(stocks.nth(1)).toContainText('Cost not known yet');
@@ -124,7 +125,7 @@ test('what is wrong is listed, and nothing when all is well', async ({ page }) =
   await expect(block).toContainText('could not be read');
   await expect(block).toContainText('The figures in it do not add up');
   await expect(block).toContainText('waiting, tried again by itself');
-  await expect(block).toContainText('Yahoo did not answer: NIPPON INDIA ETF NIFTY 50 BEES');
+  await expect(block).toContainText('Yahoo did not answer: Nippon India ETF Nifty 50 BeES');
   await expect(block).toContainText('The source of the dollar rate did not answer');
 });
 
@@ -132,7 +133,7 @@ test('a security without a price gets its Yahoo symbol, then its price', async (
   seedInvestments(HOUSEHOLD);
   await page.goto('/investments');
   const block = page.getByRole('region', { name: 'Needs attention' });
-  const symbol = block.getByLabel('Yahoo symbol of ICICI BANK LTD');
+  const symbol = block.getByLabel('Yahoo symbol of ICICI Bank Ltd');
   await expect(block.getByText('e.g. ICICIBANK.NS')).toBeVisible();
 
   await symbol.fill('icici bank');
@@ -142,7 +143,7 @@ test('a security without a price gets its Yahoo symbol, then its price', async (
   await symbol.fill(' icicibank.ns ');
   await block.getByRole('button', { name: 'Save' }).click();
   await expect(block).toHaveCount(0);
-  const row = page.getByRole('region', { name: 'Stocks and ETFs' }).getByRole('listitem').filter({ hasText: 'ICICI BANK LTD' });
+  const row = page.getByRole('region', { name: 'Stocks and ETFs' }).getByRole('listitem').filter({ hasText: 'ICICI Bank Ltd' });
   await expect(row).toContainText('No price yet');
 
   // The refresh of the server, without its sources.
@@ -212,7 +213,7 @@ test('a mail that could not be read is tried again', async ({ page }) => {
   await buttons.nth(0).click(); // the newest first: the one that is complete
   await expect(page.getByText('The mail was read')).toBeVisible();
   await expect(buttons).toHaveCount(1);
-  const bank = page.getByRole('region', { name: 'Stocks and ETFs' }).getByRole('listitem').filter({ hasText: 'ICICI BANK LTD' });
+  const bank = page.getByRole('region', { name: 'Stocks and ETFs' }).getByRole('listitem').filter({ hasText: 'ICICI Bank Ltd' });
   await expect(bank).toContainText('15 units');
 
   await buttons.click();

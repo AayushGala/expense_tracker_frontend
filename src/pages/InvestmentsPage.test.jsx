@@ -43,6 +43,15 @@ describe('InvestmentsPage', () => {
     expect(screen.getByRole('listitem')).not.toHaveTextContent('Asha');
   });
 
+  it('has the symbol beside the name, once', async () => {
+    show({ getHoldings: holds(portfolio('Asha', [
+      { ...STOCK, name: 'Sample Stock Limited', symbol: 'SAMPLE' }, { ...STOCK, isin: 'INE000Y01010', name: 'TEA', symbol: 'TEA' }, FUND,
+    ])) });
+    const rows = await screen.findAllByRole('listitem');
+    expect(rows[1]).toHaveTextContent('Sample Stock LimitedSAMPLE · 100 units');
+    expect(rows[2]).toHaveTextContent('TEA100 units');
+  });
+
   it('draws no chart for a single day', async () => {
     show({
       getHoldings: holds(portfolio('Asha', [FUND])),

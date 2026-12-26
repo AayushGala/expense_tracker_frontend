@@ -48,6 +48,7 @@ function HoldingRow({ holding: h, rate, priceDate, sourceless, showOwner, money,
   // Units and price together would tell the hidden value.
   const units = `${hidden ? '••••' : formatUnits(h.units)} ${D(h.units).eq(1) && !hidden ? 'unit' : 'units'}`;
   const price = h.price != null && !hidden ? `${formatPrice(h.price)} each` : '';
+  const symbol = h.symbol !== h.name ? h.symbol : '';
   const ownDate = h.price_date && h.price_date !== priceDate ? `price of ${priceDay(h.price_date)}` : '';
   const reason = noValueReason(h, sourceless);
 
@@ -59,7 +60,7 @@ function HoldingRow({ holding: h, rate, priceDate, sourceless, showOwner, money,
           {showOwner && <span className="ml-1.5 text-xs font-normal text-gray-400">{h.owner}</span>}
         </p>
         <p className="mt-0.5 text-xs text-gray-400 tabular-nums">
-          {[units, price].filter(Boolean).join(' · ')}
+          {[symbol, units, price].filter(Boolean).join(' · ')}
           {ownDate && <span className={h.price_stale ? 'text-amber-700' : ''}> · {ownDate}</span>}
         </p>
       </div>

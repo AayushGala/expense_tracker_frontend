@@ -6,6 +6,7 @@ const ROUTE_TITLES = {
   '/':             'Dashboard',
   '/transactions': 'Transactions',
   '/accounts':     'Accounts',
+  '/investments':  'Investments',
   '/people':       'People',
   '/budgets':      'Budgets',
   '/categories':   'Categories',

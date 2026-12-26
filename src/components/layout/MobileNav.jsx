@@ -58,6 +58,15 @@ function IconSettings() {
   );
 }
 
+function IconInvestments() {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M22 7l-8.5 8.5-5-5L2 17" />
+      <path d="M16 7h6v6" />
+    </svg>
+  );
+}
+
 function IconPeople() {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -111,6 +120,7 @@ function IconPlus() {
 // lives in the More sheet.
 const MORE_ITEMS = [
   { to: '/accounts',    label: 'Accounts',    Icon: IconWallet },
+  { to: '/investments', label: 'Investments', Icon: IconInvestments },
   { to: '/people',      label: 'People',      Icon: IconPeople },
   { to: '/budgets',     label: 'Budgets',     Icon: IconBudgets },
   { to: '/categories',  label: 'Categories',  Icon: IconCategories },

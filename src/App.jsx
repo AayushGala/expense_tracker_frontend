@@ -16,6 +16,7 @@ const LoginPage       = lazy(() => import('./pages/LoginPage'))
 const DashboardPage   = lazy(() => import('./pages/DashboardPage'))
 const TransactionsPage = lazy(() => import('./pages/TransactionsPage'))
 const AccountsPage    = lazy(() => import('./pages/AccountsPage'))
+const InvestmentsPage = lazy(() => import('./pages/InvestmentsPage'))
 const PeoplePage = lazy(() => import('./pages/PeoplePage'))
 const BudgetsPage     = lazy(() => import('./pages/BudgetsPage'))
 const CategoriesPage  = lazy(() => import('./pages/CategoriesPage'))
@@ -112,6 +113,7 @@ export default function App() {
                               <Route path="/transactions/new" element={<TransactionForm />} />
                               <Route path="/transactions/:id/edit" element={<TransactionForm />} />
                               <Route path="/accounts" element={<AccountsPage />} />
+                              <Route path="/investments" element={<InvestmentsPage />} />
                               <Route path="/people" element={<PeoplePage />} />
                               {/* Old name of the People page; keeps bookmarks working. */}
                               <Route path="/receivables" element={<Navigate to="/people" replace />} />

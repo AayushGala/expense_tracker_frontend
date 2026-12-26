@@ -8,7 +8,7 @@ import LoadingSpinner from '../components/common/LoadingSpinner';
 import EmptyState from '../components/common/EmptyState';
 import { useCategoryInsights } from '../hooks/useReportData';
 import { useUrlFilters } from '../hooks/useUrlFilters';
-import { formatINR } from '../utils/formatters';
+import { beneficiaryLabel, formatINR } from '../utils/formatters';
 import { drilldownPath } from '../components/reports/MonthReview';
 import {
   SectionCard, ShareRow, TopTransactions, currentMonthKey, monthLabel,
@@ -121,7 +121,10 @@ export default function CategoryInsightsPage() {
             </Link>
           )}
           <h1 className="text-2xl font-bold text-gray-900">{data.name}</h1>
-          <p className="text-sm text-gray-400 mt-0.5">{rangeLabel}</p>
+          <p className="text-sm text-gray-400 mt-0.5">
+            {rangeLabel}
+            {filters.beneficiaries.length > 0 && ` · Only for ${filters.beneficiaries.map(beneficiaryLabel).join(', ')}`}
+          </p>
         </div>
         <div className="inline-flex rounded-lg border border-gray-200 p-0.5 text-xs">
           {RANGES.map((r) => (

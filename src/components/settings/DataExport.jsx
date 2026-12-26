@@ -16,7 +16,7 @@ function CloudBackupStatus({ lastRun, lastStatus }) {
   if (!lastRun) {
     return (
       <p className="text-xs text-gray-400">
-        Never ran. Schedule <code className="text-[10px]">manage.py backup_to_drive</code> daily on the server.
+        No automatic backup has run yet. The server makes one by itself, unless daily backups are turned off there.
       </p>
     );
   }
@@ -127,7 +127,7 @@ export default function DataExport() {
         <div className="pb-3 border-b border-gray-100">
           <h3 className="text-base font-bold text-gray-800">Cloud Backup (Google Drive)</h3>
           <p className="text-[11px] text-gray-400 mt-0.5">
-            A scheduled task on the server snapshots the database and uploads it via rclone.
+            The server backs up the database by itself about once a day. If <code className="text-[10px]">BACKUP_RCLONE_REMOTE</code> is set on the server, it also uploads each backup with rclone. Backups are kept for 30 days.
           </p>
         </div>
 
@@ -164,7 +164,7 @@ export default function DataExport() {
         <div className="pb-3 border-b border-gray-100">
           <h3 className="text-base font-bold text-gray-800">Database Backups</h3>
           <p className="text-[11px] text-gray-400 mt-0.5">
-            Snapshot the SQLite database into a timestamped file. Backups are stored on the server in <code className="text-[10px]">backups/</code>.
+            Backups stored on the server, one file per day. A second backup on the same day replaces the first.
           </p>
         </div>
 
@@ -173,7 +173,7 @@ export default function DataExport() {
             <div>
               <p className="text-[13px] font-medium text-gray-700">Create a backup now</p>
               <p className="text-xs text-gray-400 mt-0.5">
-                Uses SQLite's online backup API — safe even if the app is in use.
+                Safe even while the app is in use. This backup stays on the server; it is not uploaded.
               </p>
             </div>
             <button onClick={handleCreateBackup} disabled={backupBusy} className={btnClass}>

@@ -63,18 +63,48 @@ describe('SMSSettings', () => {
     });
   });
 
-  it('shows the status block with never for empty times', async () => {
+  const jobs = { gmail: { enabled: true, last_ok: '', status: '' }, backup: { enabled: true, last_ok: '', status: '' } };
+  const row = (label) => screen.getAllByText(label).at(-1).parentElement;
+
+  it('shows the tracker status in the words of the phone', async () => {
     mockApi.getStatus.mockResolvedValue({
-      gmail: { last_ok: '', status: 'gmail is not connected' },
-      backup: { last_ok: '', status: '' },
-      messages: { pending: 2, failed: 1, to_review: 3, held: 5 },
+      gmail: { enabled: true, last_ok: '', status: 'gmail is not connected' },
+      backup: { enabled: false, last_ok: '2026-12-01T10:00:00Z', status: '' },
+      messages: { pending: 2, failed: 1, to_review: 7, held: 5, orders_waiting: 4, orders_to_review: 3 },
       problems: [],
     });
     renderSMSSettings();
 
-    expect(await screen.findByText('Email last read')).toBeInTheDocument();
-    expect(screen.getAllByText('never')).toHaveLength(2);
-    expect(screen.getByText('gmail is not connected')).toBeInTheDocument();
-    expect(screen.getByText('2 pending · 1 failed · 5 held')).toBeInTheDocument();
+    expect(await screen.findByText('Tracker status')).toBeInTheDocument();
+    expect(row('Mail last read')).toHaveTextContent('Nevergmail is not connected');
+    expect(row('Last backup')).toHaveTextContent('Off');
+    expect(row('Waiting for the parser')).toHaveTextContent('2');
+    expect(row('Could not be read')).toHaveTextContent('1');
+    // to_review counts the orders too.
+    expect(row('Payments in review')).toHaveTextContent('4');
+    expect(row('Orders without a payment')).toHaveTextContent('74 waiting for the payment · 3 to review');
+    expect(screen.queryByText('Mail model last trained')).not.toBeInTheDocument();
+  });
+
+  it('shows when the mail model was last trained and what became of it', async () => {
+    mockApi.getStatus.mockResolvedValue({
+      ...jobs, messages: {}, problems: [],
+      training: { last_run: '2025-12-20T20:30:00', result: 'rejected', message: '29 of 32 right, was 31' },
+    });
+    renderSMSSettings();
+
+    await screen.findByText('Tracker status');
+    expect(row('Mail model last trained')).toHaveTextContent(
+      '20 Dec 20:30The new model was not better, so the old one stays29 of 32 right, was 31',
+    );
+    expect(screen.queryByText('Orders without a payment')).not.toBeInTheDocument();
+  });
+
+  it('says so when the model was never trained', async () => {
+    mockApi.getStatus.mockResolvedValue({ ...jobs, messages: {}, problems: [], training: { last_run: '', result: '', message: '' } });
+    renderSMSSettings();
+
+    await screen.findByText('Tracker status');
+    expect(row('Mail model last trained')).toHaveTextContent('Never');
   });
 });

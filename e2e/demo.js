@@ -7,7 +7,8 @@
  *   VITE_API_PROXY=http://localhost:8010 npm run dev -- --port 5180
  *
  * Sign in on http://localhost:5180 with e2e_password_123. With --no-budgets the
- * Budgets page shows its suggestions.
+ * Budgets page shows its suggestions. Start e2e.sh again before the test suite:
+ * it expects the accounts and settings of a new tracker.
  */
 import {
   resetState, getToken, getAccounts, getCategories, createAccount, createExpense, createSplitExpense,

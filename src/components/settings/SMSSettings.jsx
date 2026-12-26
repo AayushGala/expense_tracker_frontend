@@ -1,12 +1,24 @@
 import { useState } from 'react';
 import { useData } from '../../context/DataContext';
 import Card from '../common/Card';
+import { momentLabel } from '../../utils/orders';
 import { useSystemStatus } from '../../hooks/useSystemStatus';
 
-// '' → 'never'; an ISO time → the phone's local date and time.
-function whenText(iso) {
-  return iso ? new Date(iso).toLocaleString() : 'never';
-}
+// '' → 'Never'; an ISO time → "Today 12:42".
+const whenText = (iso) => momentLabel(iso) || 'Never';
+
+/** When a job last went well. Turned off, it is no problem to the tracker, but nothing is read or saved. */
+const lastOk = (job) => (job.enabled === false ? 'Off' : whenText(job.last_ok));
+
+/** What became of a run of the weekly training of the model that reads the mails. */
+const TRAINING_RESULTS = {
+  running: 'Running now',
+  promoted: 'The new model is in use',
+  rejected: 'The new model was not better, so the old one stays',
+  skipped: 'Skipped',
+  'dry run': 'Test run, nothing changed',
+  failed: 'Failed',
+};
 
 function StatusRow({ label, children }) {
   return (
@@ -22,25 +34,47 @@ function StatusRow({ label, children }) {
 function StatusBlock() {
   const status = useSystemStatus();
   if (!status) return null;
-  const { gmail = {}, backup = {}, messages = {} } = status;
+  // Without a configured training there is no `training`.
+  const { gmail = {}, backup = {}, messages = {}, training } = status;
+  const ordersToReview = messages.orders_to_review ?? 0;
 
   return (
     <Card className="p-5">
       <div className="pb-3 border-b border-gray-100 mb-2">
-        <h3 className="text-base font-bold text-gray-800">Status</h3>
+        <h3 className="text-base font-bold text-gray-800">Tracker status</h3>
       </div>
       <div className="divide-y divide-gray-50">
-        <StatusRow label="Email last read">
-          <span>{whenText(gmail.last_ok)}</span>
+        <StatusRow label="Mail last read">
+          <span>{lastOk(gmail)}</span>
           {gmail.status && <span className="block text-[11px] text-gray-400">{gmail.status}</span>}
         </StatusRow>
         <StatusRow label="Last backup">
-          <span>{whenText(backup.last_ok)}</span>
+          <span>{lastOk(backup)}</span>
           {backup.status && <span className="block text-[11px] text-gray-400">{backup.status}</span>}
         </StatusRow>
-        <StatusRow label="Messages">
-          {messages.pending ?? 0} pending · {messages.failed ?? 0} failed · {messages.held ?? 0} held
-        </StatusRow>
+        <StatusRow label="Waiting for the parser">{messages.pending ?? 0}</StatusRow>
+        <StatusRow label="Could not be read">{messages.failed ?? 0}</StatusRow>
+        <StatusRow label="Payments in review">{(messages.to_review ?? 0) - ordersToReview}</StatusRow>
+        {messages.orders_waiting != null && (
+          <StatusRow label="Orders without a payment">
+            <span>{messages.orders_waiting + ordersToReview}</span>
+            {ordersToReview > 0 && (
+              <span className="block text-[11px] text-gray-400">
+                {messages.orders_waiting} waiting for the payment · {ordersToReview} to review
+              </span>
+            )}
+          </StatusRow>
+        )}
+        <StatusRow label="On hold">{messages.held ?? 0}</StatusRow>
+        {training && (
+          <StatusRow label="Mail model last trained">
+            <span>{whenText(training.last_run)}</span>
+            {training.result && (
+              <span className="block text-[11px] text-gray-500">{TRAINING_RESULTS[training.result] ?? training.result}</span>
+            )}
+            {training.message && <span className="block text-[11px] text-gray-400">{training.message}</span>}
+          </StatusRow>
+        )}
       </div>
     </Card>
   );

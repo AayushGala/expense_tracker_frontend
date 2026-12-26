@@ -13,7 +13,7 @@ test('an SMS posted from the forwarder appears in the SMS list', async ({ page }
     receivedAt: new Date().toISOString(),
   });
 
-  await page.goto('/sms');
+  await page.goto('/sms?source=all');
   // Body previews render twice (table + mobile card); pick the table row.
   await expect(
     page.getByRole('table').getByText(body.slice(0, 50)),

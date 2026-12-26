@@ -105,7 +105,7 @@ export default function SMSSettings() {
             <p className="text-[13px] font-medium text-gray-700">Use SMS</p>
             <p className="text-xs text-gray-400 mt-0.5">
               Off: forwarded SMS are kept as
-              <code className="text-[11px] mx-1 px-1 rounded bg-gray-100">held</code>
+              <code className="text-[11px] mx-1 px-1 rounded bg-gray-100">On hold</code>
               and not parsed; email is the only source.
             </p>
           </div>
@@ -118,8 +118,8 @@ export default function SMSSettings() {
             <p className="text-xs text-gray-400 mt-0.5">
               When enabled, every SMS your phone forwards is immediately sent to
               the LLM for parsing. When disabled (default), incoming SMS lands as
-              <code className="text-[11px] mx-1 px-1 rounded bg-gray-100">pending</code>
-              and you trigger parsing manually from the SMS page.
+              <code className="text-[11px] mx-1 px-1 rounded bg-gray-100">Waiting for the parser</code>
+              and you trigger parsing manually from the Mails page.
             </p>
           </div>
           <Toggle checked={autoParseEnabled} onClick={() => toggle('sms_auto_parse', autoParseEnabled)} disabled={saving} label="Auto-parse incoming SMS" />
@@ -132,7 +132,7 @@ export default function SMSSettings() {
               When enabled, parsed SMS that are high-confidence and have all
               required fields populated (amount, date, accounts, category)
               auto-create the transaction. Anything incomplete or low-confidence
-              still lands as <code className="text-[11px] mx-1 px-1 rounded bg-gray-100">parsed</code> for manual confirm.
+              still lands as <code className="text-[11px] mx-1 px-1 rounded bg-gray-100">In Review</code> for manual confirm.
               Requires Auto-parse to be on.
             </p>
           </div>

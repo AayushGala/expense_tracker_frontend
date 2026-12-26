@@ -29,7 +29,7 @@ test.describe('dashboard home', () => {
     await page.goto('/');
     await expect(page.getByText('spent so far')).toBeVisible();
     await expect(page.getByText('₹750.00').first()).toBeVisible();
-    await expect(page.getByText('SMS to review')).toBeVisible();
+    await expect(page.getByText('Payments to review')).toBeVisible();
     await expect(page.getByRole('table').getByText(`dash-${stamp}`)).toBeVisible();
 
     await page.getByRole('link', { name: 'Month in Review' }).click();

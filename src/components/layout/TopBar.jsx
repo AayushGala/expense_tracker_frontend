@@ -6,7 +6,9 @@ const ROUTE_TITLES = {
   '/':             'Dashboard',
   '/transactions': 'Transactions',
   '/accounts':     'Accounts',
+  '/people':       'People',
   '/reports':      'Reports',
+  '/sms':          'Mails',
   '/settings':     'Settings',
 };
 

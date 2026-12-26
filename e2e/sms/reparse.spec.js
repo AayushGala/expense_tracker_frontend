@@ -17,7 +17,7 @@ test('Reparse button reruns the pipeline and shows a toast', async ({ page }) =>
     parsed_direction: 'debit',
   });
 
-  await page.goto('/sms');
+  await page.goto('/sms?source=all');
   await page.getByRole('table').getByText(body.slice(0, 40)).click();
 
   // Drawer opens. Click Reparse.

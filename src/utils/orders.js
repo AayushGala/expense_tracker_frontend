@@ -71,7 +71,7 @@ export const orderName = (order) =>
 export const orderPlace = (order) => (same(order.platform, orderName(order)) ? '' : (order.platform ?? '').trim());
 
 const pad = (n) => String(n).padStart(2, '0');
-const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const asDate = (day) => new Date(`${day}T00:00:00`);
 
 /** "10 Dec" */

@@ -231,7 +231,7 @@ function SmsToReview() {
             {count}
           </span>
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-gray-800">SMS to review <span className="font-normal text-gray-400">· last 30 days</span></p>
+            <p className="text-sm font-semibold text-gray-800">Payments to review <span className="font-normal text-gray-400">· last 30 days</span></p>
             <p className="text-xs text-gray-400">Totals are incomplete until you confirm them.</p>
           </div>
         </div>

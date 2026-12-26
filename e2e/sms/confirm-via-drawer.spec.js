@@ -29,7 +29,7 @@ test('confirm a parsed SMS via the drawer creates a linked transaction', async (
 
   const noteMarker = `e2e-drawer-${stamp}`;
 
-  await page.goto('/sms');
+  await page.goto('/sms?source=all');
   await page.getByRole('table').getByText(body.slice(0, 40)).click();
 
   // Drawer opens; Expense type is selected by default (parsed_direction='debit').

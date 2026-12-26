@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/client';
+import { useMessages } from '../hooks/useMessages';
 import { useUrlFilters } from '../hooks/useUrlFilters';
 import Card from '../components/common/Card';
 import Modal from '../components/common/Modal';
@@ -12,18 +13,15 @@ import LoadingSpinner from '../components/common/LoadingSpinner';
 import SMSStatusBadge from '../components/sms/SMSStatusBadge';
 import SMSDetailDrawer from '../components/sms/SMSDetailDrawer';
 import TransactionDetail from '../components/transactions/TransactionDetail';
-import { formatDate, formatINR } from '../utils/formatters';
-import { sourceLabel } from '../utils/sms';
+import { formatINR } from '../utils/formatters';
+import { STATUS_OPTIONS, messageDays, sourceLabel, timeLabel } from '../utils/sms';
 import { ORDER_FILTERS, isOrder } from '../utils/orders';
 
-const STATUS_OPTIONS = [
-  { value: 'pending',   label: 'Pending' },
-  { value: 'parsed',    label: 'Parsed' },
-  { value: 'confirmed', label: 'Confirmed' },
-  { value: 'failed',    label: 'Failed' },
-  { value: 'ignored',   label: 'Ignored' },
-  // SMS kept but not parsed while "Use SMS" is off (email is the source).
-  { value: 'held',      label: 'Held' },
+// The page opens with the mails, as on the phone.
+const SOURCE_OPTIONS = [
+  { value: 'email', label: 'Mails' },
+  { value: 'sms', label: 'SMS' },
+  { value: 'all', label: 'Mails and SMS' },
 ];
 
 const ORDER_OPTIONS = [{ value: '', label: 'Payments and orders' }, ...ORDER_FILTERS];
@@ -37,6 +35,7 @@ const PARSE_WINDOW_LABELS = {
 };
 
 const EMPTY_FILTERS = {
+  source: 'email',
   statuses: [],     // default: show all statuses
   owners: [],
   orders: '',       // a value of ORDER_FILTERS
@@ -48,6 +47,7 @@ const EMPTY_FILTERS = {
 // Schema for useUrlFilters — statuses/owners are repeated params, the rest
 // are single-value strings.
 const FILTER_SCHEMA = {
+  source:   {},
   statuses: { array: true },
   owners:   { array: true },
   orders:   {},
@@ -63,19 +63,13 @@ function bodyPreview(body, max = 80) {
 }
 
 export default function SMSPage() {
-  // SMSPage no longer reads the global transactions/entries arrays; the linked
-  // transaction modal self-fetches by id.
-
-  const [smsMessages, setSmsMessages] = useState([]);
   const [owners, setOwners] = useState([]);
   // Filters are URL-backed: reload preserves them, links can be shared, and
   // browser back/forward works as expected.
   const [filters, setFilters] = useUrlFilters(FILTER_SCHEMA, EMPTY_FILTERS);
   // Debounced copy of filters.search — actual API trigger. Updates 300ms after
   // the user stops typing so we don't fire a request per keystroke.
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [debouncedSearch, setDebouncedSearch] = useState(filters.search);
 
   const [selectedSms, setSelectedSms] = useState(null);
   const [selectedTxn, setSelectedTxn] = useState(null);
@@ -99,29 +93,23 @@ export default function SMSPage() {
     return () => clearTimeout(id);
   }, [bulkResult]);
 
-  const fetchSms = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
+  const query = useMemo(() => {
     const params = new URLSearchParams();
     const orderFilter = ORDER_FILTERS.find((f) => f.value === filters.orders);
+    if (filters.source !== 'all') params.set('source', filters.source);
     for (const s of filters.statuses.length > 0 ? filters.statuses : orderFilter?.statuses ?? []) params.append('status', s);
     for (const s of orderFilter?.states ?? []) params.append('order_state', s);
     for (const o of filters.owners) params.append('owner', o);
     if (filters.dateFrom) params.set('date_from', filters.dateFrom);
     if (filters.dateTo)   params.set('date_to',   filters.dateTo);
     if (debouncedSearch)  params.set('search',    debouncedSearch);
-    try {
-      const data = await api.getMessages(params);
-      const items = data.results ?? [];
-      setSmsMessages(items);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [filters.statuses, filters.owners, filters.orders, filters.dateFrom, filters.dateTo, debouncedSearch]);
+    return params.toString();
+  }, [filters, debouncedSearch]);
 
-  useEffect(() => { fetchSms(); }, [fetchSms]);
+  const {
+    messages, count, hasMore, isLoading, isLoadingMore, error, moreError, reload, loadMore,
+  } = useMessages(query);
+  const days = useMemo(() => messageDays(messages), [messages]);
 
   useEffect(() => {
     api.getMessageOwners()
@@ -143,7 +131,7 @@ export default function SMSPage() {
     try {
       const result = await api.parsePendingMessages(parseWindow);
       setBulkResult(result);
-      await fetchSms();
+      await reload();
     } catch (err) {
       setBulkResult({ error: err.message });
     } finally {
@@ -162,6 +150,7 @@ export default function SMSPage() {
 
   const hasActiveFilters = useMemo(() => {
     return (
+      filters.source !== EMPTY_FILTERS.source ||
       filters.statuses.length > 0 ||
       filters.owners.length > 0 ||
       filters.orders ||
@@ -176,9 +165,9 @@ export default function SMSPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="hidden md:block">
-          <h1 className="text-2xl font-bold text-gray-900">Messages</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Mails</h1>
           <p className="text-sm text-gray-400 mt-1">
-            Review parsed bank SMS and emails and confirm them into transactions.
+            Everything the tracker received, with what became of it.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -203,7 +192,7 @@ export default function SMSPage() {
               <svg xmlns="http://www.w3.org/2000/svg" className="h-3 w-3 text-accent" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M8 5v14l11-7z" />
               </svg>
-              {bulkBusy ? 'Queueing…' : `Parse ${PARSE_WINDOW_LABELS[parseWindow]}`}
+              {bulkBusy ? 'Sending…' : `Parse ${PARSE_WINDOW_LABELS[parseWindow]}`}
             </button>
             <span className="w-px self-stretch bg-gray-200" aria-hidden="true" />
             <div className="relative inline-flex items-center px-2 hover:bg-gray-50 transition-colors">
@@ -232,8 +221,8 @@ export default function SMSPage() {
       {bulkResult && !bulkResult.error && (
         <div className="rounded-xl border border-accent/30 bg-accent-light/30 px-4 py-2.5 text-xs text-brand">
           {bulkResult.queued > 0
-            ? `Queued ${bulkResult.queued} messages for parsing — refresh in a moment to see results.`
-            : 'No pending SMS to parse.'}
+            ? `Sent ${bulkResult.queued} to the parser. Reload in a moment to see the results.`
+            : 'Nothing is waiting for the parser.'}
         </div>
       )}
       {bulkResult?.error && (
@@ -245,6 +234,12 @@ export default function SMSPage() {
       {/* Filters */}
       <Card className="px-5 py-4 overflow-visible">
         <div className="flex flex-wrap items-center gap-2.5 py-1">
+          <Select
+            value={filters.source}
+            onChange={(e) => onFilterChange('source', e.target.value)}
+            options={SOURCE_OPTIONS}
+            className="flex-1 min-w-[calc(50%-0.375rem)] sm:min-w-[150px] sm:flex-none"
+          />
           <MultiSelect
             value={filters.statuses}
             onChange={(arr) => onFilterChange('statuses', arr)}
@@ -291,7 +286,7 @@ export default function SMSPage() {
             type="text"
             value={filters.search}
             onChange={(e) => onFilterChange('search', e.target.value)}
-            placeholder="Search body..."
+            placeholder="Search in the text..."
             className="flex-1 min-w-[calc(50%-0.375rem)] sm:min-w-[180px] sm:flex-none rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent"
           />
           {hasActiveFilters && (
@@ -310,61 +305,88 @@ export default function SMSPage() {
       </Card>
 
       {/* Body */}
-      {isLoading ? (
-        <div className="flex items-center justify-center py-16">
-          <LoadingSpinner />
-        </div>
-      ) : error ? (
-        <Card className="px-5 py-6 text-sm text-rose-600">{error}</Card>
-      ) : smsMessages.length === 0 ? (
-        <EmptyState
-          message="No SMS messages match these filters."
-          description="Try clearing the filters, or wait for new SMS to come in from your phone."
-        />
-      ) : (
+      {error && <Card className="px-5 py-4 text-sm text-rose-600">{error}</Card>}
+      {messages.length > 0 ? (
         <Card className="p-0 overflow-hidden">
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full">
               <thead>
                 <tr className="border-b border-gray-100">
-                  <th className="py-3 pl-5 pr-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Date</th>
+                  <th className="py-3 pl-5 pr-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Time</th>
                   <th className="py-3 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Sender</th>
-                  <th className="py-3 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Body</th>
+                  <th className="py-3 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Text</th>
                   <th className="py-3 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Owner</th>
                   <th className="py-3 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400">Status</th>
                   <th className="py-3 pl-3 pr-5 text-right text-[11px] font-semibold uppercase tracking-wider text-gray-400">Amount</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
-                {smsMessages.map((sms) => (
-                  <SMSRow key={sms.id} sms={sms} onClick={openConfirmDrawer} />
-                ))}
-              </tbody>
+              {days.map((day) => (
+                <tbody key={day.day} className="divide-y divide-gray-50">
+                  <tr>
+                    <th scope="rowgroup" colSpan={6} className="bg-gray-50 py-2 px-5 text-left text-xs font-semibold text-gray-500">
+                      {day.label}
+                    </th>
+                  </tr>
+                  {day.messages.map((sms) => (
+                    <SMSRow key={sms.id} sms={sms} onClick={openConfirmDrawer} />
+                  ))}
+                </tbody>
+              ))}
             </table>
           </div>
 
           {/* Mobile cards */}
-          <div className="md:hidden divide-y divide-gray-50">
-            {smsMessages.map((sms) => (
-              <SMSCard key={sms.id} sms={sms} onClick={openConfirmDrawer} />
+          <div className="md:hidden">
+            {days.map((day) => (
+              <section key={day.day} className="divide-y divide-gray-50">
+                <h2 className="bg-gray-50 py-2 px-4 text-xs font-semibold text-gray-500">{day.label}</h2>
+                {day.messages.map((sms) => (
+                  <SMSCard key={sms.id} sms={sms} onClick={openConfirmDrawer} />
+                ))}
+              </section>
             ))}
           </div>
+
+          <div className="flex flex-col items-center gap-2 border-t border-gray-100 px-5 py-4">
+            <p className="text-xs text-gray-400">
+              {hasMore ? `Showing ${messages.length} of ${count}` : `All ${count} shown`}
+            </p>
+            {moreError && <p className="text-xs text-rose-600">{moreError}</p>}
+            {hasMore && (
+              <button
+                type="button"
+                onClick={loadMore}
+                disabled={isLoadingMore || isLoading}
+                className="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition-colors"
+              >
+                {isLoadingMore ? 'Loading…' : 'Load more'}
+              </button>
+            )}
+          </div>
         </Card>
+      ) : isLoading ? (
+        <div className="flex items-center justify-center py-16">
+          <LoadingSpinner />
+        </div>
+      ) : !error && (
+        hasActiveFilters
+          ? <EmptyState message="Nothing matches" description="Try another word or fewer filters." />
+          : <EmptyState message="No mails yet" description="The mails that the tracker receives show up here." />
       )}
 
       {/* Confirm drawer */}
       <Modal
         isOpen={selectedSms !== null}
         onClose={() => setSelectedSms(null)}
-        title={isOrder(selectedSms) ? 'Order' : 'Confirm SMS as Transaction'}
+        title={isOrder(selectedSms) ? 'Order' : 'Confirm as transaction'}
         maxWidth="max-w-lg"
       >
         {selectedSms && (
           <SMSDetailDrawer
             sms={selectedSms}
             onClose={() => setSelectedSms(null)}
-            onSuccess={() => { setSelectedSms(null); fetchSms(); }}
-            onChanged={fetchSms}
+            onSuccess={() => { setSelectedSms(null); reload(); }}
+            onChanged={reload}
             onViewLinkedTransaction={(txnId) => {
               if (txnId) {
                 setSelectedSms(null);
@@ -387,7 +409,7 @@ export default function SMSPage() {
           <TransactionDetail
             transaction={selectedTxn}
             onClose={() => setSelectedTxn(null)}
-            onDeleted={() => { setSelectedTxn(null); fetchSms(); }}
+            onDeleted={() => { setSelectedTxn(null); reload(); }}
             onSelectTransaction={setSelectedTxn}
           />
         )}
@@ -401,8 +423,6 @@ export default function SMSPage() {
 // ---------------------------------------------------------------------------
 
 function SMSRow({ sms, onClick }) {
-  const date = sms.received_at ? formatDate(sms.received_at) : '';
-
   return (
     <tr
       tabIndex={0}
@@ -410,7 +430,7 @@ function SMSRow({ sms, onClick }) {
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(sms); } }}
       className="hover:bg-gray-50/80 cursor-pointer transition-colors"
     >
-      <td className="py-3 pl-5 pr-3 whitespace-nowrap text-sm text-gray-700">{date}</td>
+      <td className="py-3 pl-5 pr-3 whitespace-nowrap text-sm text-gray-700">{timeLabel(sms.received_at)}</td>
       <td className="py-3 px-3 text-sm text-gray-700 whitespace-nowrap">{sms.sender}</td>
       <td className="py-3 px-3 text-sm text-gray-600 max-w-md break-words">{bodyPreview(sms.body, 100)}</td>
       <td className="py-3 px-3 text-xs text-gray-500 whitespace-nowrap">{[sms.owner, sourceLabel(sms.source)].filter(Boolean).join(' · ') || '—'}</td>
@@ -435,7 +455,7 @@ function SMSCard({ sms, onClick }) {
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs text-gray-400 whitespace-nowrap">{formatDate(sms.received_at)}</span>
+          <span className="text-xs text-gray-400 whitespace-nowrap">{timeLabel(sms.received_at)}</span>
           <span className="text-xs font-semibold text-gray-700 truncate">{sms.sender}</span>
           {(sms.owner || sms.source) && (
             <span className="text-[10px] text-gray-400">· {[sms.owner, sourceLabel(sms.source)].filter(Boolean).join(' · ')}</span>

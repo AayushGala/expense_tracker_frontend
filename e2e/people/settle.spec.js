@@ -80,7 +80,7 @@ test('paying for someone from the People page raises their balance without count
   await page.goto('/people');
   await page.getByRole('link', { name: /money with a person/i }).click();
   await page.locator('#txn-person').fill('Riya');
-  await page.getByRole('button', { name: 'Paid for them' }).click();
+  await page.getByRole('button', { name: 'They owe me' }).click();
   await page.locator('#txn-amount').fill('450');
   await pickFromDropdown(page, page.locator('button:has-text("Select account")').first(), /ICICI Credit Card/i);
   await pickFromDropdown(page, page.locator('button:has-text("Not recorded")').first(), /Groceries/i);

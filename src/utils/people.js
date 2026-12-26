@@ -57,7 +57,7 @@ export const SETTLE_MODES = [
     help: 'They sent money into one of your accounts. Past what they owe, it becomes money you owe them.',
   },
   {
-    value: 'paid_for_me', group: 'in', label: 'Paid for me', title: 'They paid for something of yours',
+    value: 'paid_for_me', group: 'in', label: 'I owe them', title: 'They paid for something of yours',
     help: 'It counts as your spending. It lowers what they owe, or adds to what you owe them.',
   },
   {
@@ -65,7 +65,7 @@ export const SETTLE_MODES = [
     help: 'You sent them money: paying back what you owe, or lending.',
   },
   {
-    value: 'paid_for_them', group: 'out', label: 'Paid for them', title: 'You paid for something of theirs',
+    value: 'paid_for_them', group: 'out', label: 'They owe me', title: 'You paid for something of theirs',
     help: 'It is not your spending. It adds to what they owe, or lowers what you owe them.',
   },
   {

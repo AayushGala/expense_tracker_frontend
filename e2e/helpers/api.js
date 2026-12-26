@@ -188,7 +188,12 @@ export async function deleteAllBackups() {
   return getJSON('/api/backups');
 }
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
+// The local date, as the app and the backend count days; the UTC date is still
+// yesterday until 05:30 in India.
+const todayISO = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+};
 
 export async function createExpense({
   amount, notes, accountId, categoryId, date = todayISO(), beneficiary = '',

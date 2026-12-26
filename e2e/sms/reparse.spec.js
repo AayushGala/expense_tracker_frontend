@@ -13,25 +13,34 @@ test('Reparse button reruns the pipeline and shows a toast', async ({ page }) =>
   const sms = await postSMS({ sender: 'AD-HDFCBK', body, receivedAt: new Date().toISOString() });
   await fakeParse(sms.id, {
     status: 'parsed',
+    parsed_type: 'expense',
     parsed_amount: '500.00',
     parsed_direction: 'debit',
+    parse_confidence: 'high',
+    parse_note: 'seeded parse',
   });
 
   await page.goto('/sms?source=all');
-  await page.getByRole('table').getByText(body.slice(0, 40)).click();
+  const row = page.getByRole('table').getByRole('row').filter({ hasText: body });
+  await expect(row.getByText('In Review')).toBeVisible();
+  await row.click();
 
   // Drawer opens. Click Reparse.
   await page.getByRole('button', { name: /reparse/i }).click();
   await expect(page.getByText(/queued for parsing/i)).toBeVisible({ timeout: 15_000 });
+  await expect(row.getByText('Waiting for the parser')).toBeVisible();
 
-  // Reparse clears the old parse and queues the message; with the LLM off in
-  // e2e it ends up failed. Any end state is fine as long as the seeded parse
-  // is gone and the message left 'pending'.
-  await expect.poll(async () => (await getMessage(sms.id)).status, { timeout: 15_000 }).not.toBe('pending');
+  // The model is off in e2e. The pipeline then keeps the message pending, to
+  // try again later, and writes the reason in the note: that note shows it ran.
+  await expect.poll(async () => (await getMessage(sms.id)).parse_note, { timeout: 15_000 })
+    .toMatch(/^Waiting for the model: /);
 
-  const after = await getMessage(sms.id);
-  expect(['parsed', 'failed', 'ignored']).toContain(after.status);
-  if (after.status !== 'parsed') {
-    expect(after.parsed_amount).toBeNull();
-  }
+  // Nothing of the old parse is left.
+  expect(await getMessage(sms.id)).toMatchObject({
+    status: 'pending',
+    parsed_type: '',
+    parsed_amount: null,
+    parsed_direction: '',
+    parse_confidence: '',
+  });
 });

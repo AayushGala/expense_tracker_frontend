@@ -1,33 +1,27 @@
 import { describe, it, expect } from 'vitest';
 import {
-  attention, commonPriceDate, formatUnits, groupOf, holdingGainPercent, holdingGroups, holdingsOf, investmentTotals,
+  attention, commonPriceDate, formatUnits, holdingGainPercent, holdingGroups, holdingsOf, investmentTotals,
   noValueReason, priceDay, signedMoney, signedPercent, valueHistory, valueRange,
 } from './investments';
 
 const holding = (values) => ({
-  isin: 'INF000X01AA3', name: 'Sample Fund', symbol: '', currency: 'INR', units: '100', cost: '1000.00',
-  average_price: '10.00', pending_units: '0', price_pending: false, yahoo_symbol: '', price: '12.00',
-  price_date: '2026-12-24', price_stale: false, value: '1200.00', gain: '200.00', ...values,
+  isin: 'INF000X01AA3', name: 'Sample Fund', symbol: '', kind: 'fund', currency: 'INR', units: '100', cost: '1000.00',
+  average_price: '10.00', cost_pending_units: '0', cost_pending: false, yahoo_symbol: '', price: '12.00',
+  price_date: '2026-12-24', price_stale: false, no_price_expected: false, value: '1200.00', gain: '200.00', ...values,
 });
 const US = holding({
-  isin: 'US:AAPL', name: 'Apple', symbol: 'AAPL', yahoo_symbol: 'AAPL', currency: 'USD', units: '1', cost: '100.00',
+  isin: 'US:AAPL', name: 'Apple', symbol: 'AAPL', kind: 'us', yahoo_symbol: 'AAPL', currency: 'USD', units: '1', cost: '100.00',
   price: '110.00', value: '9900.00', gain: '900.00',
 });
-const NO_COST = { cost: null, average_price: null, gain: null, pending_units: '100', price_pending: true };
+const NO_COST = { cost: null, average_price: null, gain: null, cost_pending_units: '100', cost_pending: true };
 const NO_PRICE = { price: null, price_date: null, value: null, gain: null };
 
 describe('groups', () => {
-  it('tells funds from what is traded on an exchange', () => {
-    expect(groupOf(holding())).toBe('funds');
-    expect(groupOf(holding({ symbol: 'SAMPLEBEE' }))).toBe('stocks');
-    expect(groupOf(holding({ name: 'SMP ETF NIFTY50' }))).toBe('stocks');
-    expect(groupOf(holding({ name: 'SAMPLE NIFTYBEES' }))).toBe('stocks');
-    expect(groupOf(holding({ isin: 'INE090A01021' }))).toBe('stocks');
-    expect(groupOf(US)).toBe('us');
-  });
-
-  it('keeps a fund among the funds when its price is asked at Yahoo', () => {
-    expect(groupOf(holding({ yahoo_symbol: '0P0000XVAA.BO' }))).toBe('funds');
+  it('go by the kind that the server gives', () => {
+    const kinds = ['us', 'bond', 'stock', 'etf', 'fund'].map((kind) => holding({ kind, name: kind }));
+    expect(holdingGroups(kinds).map((g) => [g.key, g.rows.map((h) => h.name)])).toEqual([
+      ['funds', ['fund']], ['stocks', ['bond', 'etf', 'stock']], ['us', ['us']],
+    ]);
   });
 
   it('are sorted by value, what has none last, and leaves out the empty ones', () => {
@@ -58,7 +52,7 @@ describe('investmentTotals', () => {
 
   it('gives the gain of the known part alone, and how much of the value that is', () => {
     // 50 of the 100 units: 600 of 2,400 rupees.
-    const part = holding({ cost: '500.00', pending_units: '50', gain: '100.00' });
+    const part = holding({ cost: '500.00', cost_pending_units: '50', gain: '100.00' });
     const totals = plain(investmentTotals([part, holding(NO_COST)], null));
     expect(totals).toMatchObject({ value: '2400', cost: '500', gain: '100', gainPercent: 20, knownPercent: 25, isAllKnown: false });
   });
@@ -96,7 +90,8 @@ describe('words', () => {
     const none = new Set(['INF000X01AA3']);
     expect(noValueReason(holding(), none)).toBe('');
     expect(noValueReason(holding(NO_PRICE), none)).toBe('No price');
-    expect(noValueReason(holding(NO_PRICE), new Set())).toBe('Price pending');
+    expect(noValueReason(holding(NO_PRICE), new Set())).toBe('No price yet');
+    expect(noValueReason(holding({ ...NO_PRICE, no_price_expected: true }), new Set())).toBe('No price');
     expect(noValueReason({ ...US, value: null }, none)).toBe('Waiting for the dollar rate');
     expect(noValueReason(holding({ units: '-5', value: null }), none)).toBe('Earlier units are missing');
   });
@@ -124,37 +119,36 @@ describe('the value over time', () => {
 });
 
 describe('attention', () => {
-  const checks = (values) => ({
-    differences: [], mails: [], no_price_source: [], prices: { last_run: '2026-12-24T23:00:00+05:30', last_status: 'ok' }, ...values,
-  });
-  const fund = { isin: 'INF000X01AA3', name: 'Sample Fund' };
-  const stock = { isin: 'INE090A01021', name: 'ICICI BANK LTD' };
-  const status = (last_status, last_run = '2026-12-24T23:00:00+05:30') => ({ prices: { last_run, last_status } });
+  const checks = (values) => ({ differences: [], mails: [], no_price_source: [], last_refresh: null, ...values });
+  const failure = (security, symbol, error = 'Yahoo did not answer') => ({ security, symbol, source: 'yahoo', error });
+  const refreshed = (...failed) => checks({ last_refresh: { at: '2026-12-24T23:00:00+05:30', outcome: 'partial', priced: 1, failed } });
 
   it('is empty when all is well, and before the checks are there', () => {
     expect(attention(checks(), []).isEmpty).toBe(true);
+    expect(attention(refreshed(), []).isEmpty).toBe(true);
     expect(attention(null, []).isEmpty).toBe(true);
-  });
-
-  it('asks no symbol of a fund before the file of all funds was read', () => {
-    const names = (values) => attention(checks({ no_price_source: [fund, stock], ...values }), []).symbols.map((s) => s.name);
-    expect(names()).toEqual(['Sample Fund', 'ICICI BANK LTD']);
-    expect(names(status('', ''))).toEqual(['ICICI BANK LTD']);
-    expect(names(status('error: AMFI: timeout'))).toEqual(['ICICI BANK LTD']);
   });
 
   it('lets a symbol that brought nothing be mended, but not one that failed once', () => {
     const held = [
-      holding({ ...stock, yahoo_symbol: 'ICICI.NS', ...NO_PRICE }), holding({ isin: 'INE1', yahoo_symbol: 'TCS.NS' }),
+      holding({ isin: 'A', name: 'Bank', yahoo_symbol: 'BANK.NS', ...NO_PRICE }),
+      holding({ isin: 'B', name: 'Tea', yahoo_symbol: 'TEA.NS' }), holding({ isin: 'C', name: 'Steel', yahoo_symbol: 'STEEL.NS' }),
     ];
-    const found = attention(checks(status('error: ICICI.NS: not found; TCS.NS: timeout')), held);
-    expect(found.symbols).toEqual([{ ...stock, tried: 'ICICI.NS' }]);
-    expect(found.failures).toEqual(['TCS.NS: timeout']);
+    const rate = { security: '', symbol: '', source: 'frankfurter', error: 'The source of the dollar rate did not answer' };
+    const found = attention(refreshed(
+      failure('A', 'BANK.NS', 'Yahoo does not know this symbol'), failure('B', 'TEA.NS'), failure('C', 'STEEL.NS'), rate,
+    ), held);
+    expect(found.symbols).toEqual([{ isin: 'A', name: 'Bank', tried: 'BANK.NS', error: 'Yahoo does not know this symbol' }]);
+    expect(found.failures).toEqual([
+      { error: 'Yahoo did not answer', names: ['Tea', 'Steel'] }, { error: rate.error, names: [] },
+    ]);
   });
 
-  it('has only the newest difference of a holding', () => {
-    const difference = (date, isin = 'A') => ({ owner: 'Asha', isin, date });
-    const found = attention(checks({ differences: [difference('2026-10-31'), difference('2026-11-30'), difference('2026-10-31', 'B')] }), []);
-    expect(found.differences.map((d) => [d.isin, d.date])).toEqual([['A', '2026-11-30'], ['B', '2026-10-31']]);
+  it('forgets a failure once the security has another symbol, needs no price or is sold', () => {
+    const held = [
+      holding({ isin: 'A', yahoo_symbol: 'NEW.NS', ...NO_PRICE }),
+      holding({ isin: 'B', yahoo_symbol: 'GOLD.NS', no_price_expected: true, ...NO_PRICE }),
+    ];
+    expect(attention(refreshed(failure('A', 'OLD.NS'), failure('B', 'GOLD.NS'), failure('C', 'SOLD.NS')), held).isEmpty).toBe(true);
   });
 });

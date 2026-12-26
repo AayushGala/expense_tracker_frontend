@@ -5,9 +5,10 @@ import { useToast } from '../../context/ToastContext';
 import { errorClass, inputClass } from '../../utils/formStyles';
 import { formatUnits, mailKind, priceDay } from '../../utils/investments';
 import { isoDay } from '../../utils/orders';
+import { readMailAgain } from '../../utils/readMailAgain';
 
-/** What `attention` found; a person can only do something about the symbols. */
-export default function NeedsAttention({ found, showOwner, hidden, onSaved }) {
+/** What `attention` found, and what a person can do about it. */
+export default function NeedsAttention({ found, showOwner, hidden, onChanged }) {
   if (found.isEmpty) return null;
   const { differences, mails, symbols, failures } = found;
   const units = (n) => (hidden ? '••••' : formatUnits(n));
@@ -22,8 +23,8 @@ export default function NeedsAttention({ found, showOwner, hidden, onSaved }) {
         </h2>
         <div className="divide-y divide-gray-100">
           {symbols.length > 0 && (
-            <Part title="No price found" text="Enter the symbol that Yahoo Finance has for it, and its price is asked there.">
-              {symbols.map((s) => <SymbolForm key={`${s.isin}:${s.tried}`} security={s} onSaved={onSaved} />)}
+            <Part title="No price found" text="Enter the symbol that Yahoo Finance has for it, and its price is asked there. Some securities, like gold bonds, have no price anywhere.">
+              {symbols.map((s) => <SymbolForm key={`${s.isin}:${s.tried}`} security={s} onSaved={onChanged} />)}
             </Part>
           )}
           {differences.length > 0 && (
@@ -42,13 +43,16 @@ export default function NeedsAttention({ found, showOwner, hidden, onSaved }) {
                   {whose(m.owner)}{mailKind(m.kind)} of {priceDay(isoDay(new Date(m.received_at)))}
                   {m.state === 'waiting' ? ' · waiting, tried again by itself' : ' · could not be read'}
                   {m.reason && <span className="block break-words text-gray-400">{m.reason}</span>}
+                  {m.state === 'unreadable' && <TryAgain mail={m} onDone={onChanged} />}
                 </Line>
               ))}
             </Part>
           )}
           {failures.length > 0 && (
             <Part title="The last price refresh did not get everything" text="The last known prices stay until the next one.">
-              {failures.map((f) => <p key={f} className="break-words text-xs text-gray-400">{f}</p>)}
+              {failures.map(({ error, names }) => (
+                <p key={error} className="break-words text-xs text-gray-500">{[error, names.join(', ')].filter(Boolean).join(': ')}</p>
+              ))}
             </Part>
           )}
         </div>
@@ -71,8 +75,38 @@ function Line({ title, children }) {
   return (
     <div>
       <p className="text-sm text-gray-800 break-words">{title}</p>
-      <p className="mt-0.5 text-xs text-gray-500">{children}</p>
+      <div className="mt-0.5 text-xs text-gray-500">{children}</div>
     </div>
+  );
+}
+
+const linkClass = 'text-xs font-semibold text-gray-500 hover:text-gray-700 disabled:opacity-50';
+
+/** Has the server read the mail again, and says what came of it. */
+function TryAgain({ mail, onDone }) {
+  const toast = useToast();
+  const [isTrying, setIsTrying] = useState(false);
+
+  async function handleClick() {
+    setIsTrying(true);
+    try {
+      const outcome = await readMailAgain(mail.message_id);
+      if (outcome.state === 'read') toast.success('The mail was read');
+      else if (outcome.state === 'waiting') toast.info(`The mail has to wait. ${outcome.reason}.`);
+      else if (outcome.state === 'unreadable') toast.error(`The mail could not be read again. ${outcome.reason}.`);
+      else toast.info('The server has not got to the mail yet. Look again in a few minutes.');
+      onDone();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setIsTrying(false);
+    }
+  }
+
+  return (
+    <button type="button" onClick={handleClick} disabled={isTrying} className={`mt-1.5 block ${linkClass}`}>
+      {isTrying ? 'Trying…' : 'Try again'}
+    </button>
   );
 }
 
@@ -84,18 +118,23 @@ function SymbolForm({ security, onSaved }) {
   const name = security.name || security.isin;
   const helpId = `symbol-help-${security.isin}`;
 
-  async function handleSubmit(e) {
-    e.preventDefault();
+  async function save(changes, message) {
     setIsSaving(true);
     setError('');
     try {
-      await api.setYahooSymbol(security.isin, symbol.trim().toUpperCase());
-      toast.success('Symbol saved. Press “Refresh prices” to get the price now.');
+      await api.updateSecurity(security.isin, changes);
+      toast.success(message);
       onSaved();
     } catch (err) {
       setError(err.message);
+    } finally {
       setIsSaving(false);
     }
+  }
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    save({ yahoo_symbol: symbol.trim().toUpperCase() }, 'Symbol saved. Press “Refresh prices” to get the price now.');
   }
 
   return (
@@ -122,9 +161,18 @@ function SymbolForm({ security, onSaved }) {
         </button>
       </div>
       <p id={helpId} className="mt-1 text-xs text-gray-400">
-        {security.tried ? `Nothing came for ${security.tried}. ` : ''}e.g. ICICIBANK.NS
+        {security.tried ? `Nothing came for ${security.tried}. ${security.error}. ` : ''}e.g. ICICIBANK.NS
       </p>
       {error && <p className={errorClass}>{error}</p>}
+      <button
+        type="button"
+        onClick={() => save({ no_price_expected: true }, `${name} stays in the list without a price`)}
+        disabled={isSaving}
+        aria-label={`Do not ask again for a price of ${name}`}
+        className={`mt-1.5 ${linkClass}`}
+      >
+        Do not ask again
+      </button>
     </form>
   );
 }

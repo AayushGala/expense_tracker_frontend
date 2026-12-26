@@ -15,7 +15,6 @@ import { formatWholeINR, MASKED_AMOUNT } from '../utils/formatters';
 import {
   attention, commonPriceDate, holdingGroups, holdingsOf, investmentTotals, valueHistory,
 } from '../utils/investments';
-import { momentLabel } from '../utils/orders';
 
 export default function InvestmentsPage() {
   const toast = useToast();
@@ -53,9 +52,9 @@ export default function InvestmentsPage() {
   async function refresh() {
     setIsRefreshing(true);
     try {
-      const { priced, failed } = await api.refreshPrices();
-      if (failed.length === 0) toast.success('Prices refreshed');
-      else if (priced === 0) toast.error('No prices came. The last known ones stay.');
+      const { outcome } = await api.refreshPrices();
+      if (outcome === 'ok') toast.success('Prices refreshed');
+      else if (outcome === 'failed') toast.error('No prices came. The last known ones stay.');
       else toast.info('Prices refreshed, but not all of them came');
       reload();
     } catch (err) {
@@ -112,7 +111,7 @@ export default function InvestmentsPage() {
           totals={investmentTotals(holdings, dollar?.rate)}
           priceDate={priceDate}
           isStale={holdings.some((h) => h.price_date === priceDate && h.price_stale)}
-          refreshed={momentLabel(checks?.prices.last_run)}
+          refresh={checks?.last_refresh}
           incomplete={incomplete}
           money={money}
           hidden={hidden}
@@ -121,7 +120,7 @@ export default function InvestmentsPage() {
       )}
 
       {/* Also without holdings: the first statement may be what could not be read. */}
-      {data && <NeedsAttention found={found} showOwner={people.size > 1} hidden={hidden} onSaved={reload} />}
+      {data && <NeedsAttention found={found} showOwner={people.size > 1} hidden={hidden} onChanged={reload} />}
       {checksError && <Card className="px-5 py-4 text-sm text-rose-600">Could not check the investment mails: {checksError.message}</Card>}
 
       {data && holders.length > 0 && (

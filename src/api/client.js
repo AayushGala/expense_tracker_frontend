@@ -183,8 +183,9 @@ const api = {
   getInvestmentChecks: () => request('GET', '/api/investments/checks'),
   // Asks the price sources now; takes about a second for each stock.
   refreshPrices: () => request('POST', '/api/investments/prices/refresh'),
-  setYahooSymbol: (isin, symbol) =>
-    request('PUT', `/api/investments/securities/${encodeURIComponent(isin)}`, { yahoo_symbol: symbol }),
+  // changes: { yahoo_symbol } and/or { no_price_expected }
+  updateSecurity: (isin, changes) =>
+    request('PUT', `/api/investments/securities/${encodeURIComponent(isin)}`, changes),
 
   // Account aggregates.
   getAccountBalances: () => request('GET', '/api/accounts/balances'),

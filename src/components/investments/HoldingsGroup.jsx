@@ -67,6 +67,7 @@ function HoldingRow({ holding: h, rate, priceDate, sourceless, showOwner, money,
         {reason
           ? <p className="text-xs leading-5 text-gray-400">{reason}</p>
           : <p className={`text-sm font-bold ${hidden ? 'text-gray-400' : 'text-gray-900'}`}>{money(h.value)}</p>}
+        {h.cost == null && <p className="mt-0.5 text-[11px] text-gray-400">Cost not known yet</p>}
         {h.gain != null && <HoldingGain holding={h} rate={rate} money={money} hidden={hidden} />}
       </div>
     </div>
@@ -79,13 +80,13 @@ function HoldingGain({ holding: h, rate, money, hidden }) {
     !hidden && signedMoney(h.gain, money),
     percent != null && (hidden ? signedPercent(percent) : `(${signedPercent(percent)})`),
   ].filter(Boolean).join(' ');
-  const isPart = !D(h.pending_units).isZero();
+  const isPart = !D(h.cost_pending_units).isZero();
   return (
     <>
       <p className={`mt-0.5 text-xs font-medium ${D(h.gain).gt(0) ? 'text-accent' : 'text-gray-500'}`}>{words}</p>
       {isPart && (
         <p className="text-[11px] text-gray-400">
-          {hidden ? 'for part of the units' : `for ${formatUnits(D(h.units).minus(D(h.pending_units)))} of the units`}
+          {hidden ? 'for part of the units' : `for ${formatUnits(D(h.units).minus(D(h.cost_pending_units)))} of the units`}
         </p>
       )}
     </>

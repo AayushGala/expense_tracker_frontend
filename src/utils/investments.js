@@ -2,8 +2,8 @@ import { shortDay } from './orders';
 import { D, sum, toNumber, ZERO } from './money';
 
 // Holdings, their history and what is wrong with them, from /api/investments.
-// In the API `price_pending` and `pending_units` are about what was paid; what
-// a security is worth now is `price`.
+// `cost_pending` and `cost_pending_units` are about what was paid; what a
+// security is worth now is `price`.
 
 const unitsFormatter = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 6 });
 const dollarFormatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -20,23 +20,10 @@ export function priceDay(day, today = new Date()) {
 // ---- groups ----
 
 export const GROUPS = [
-  { key: 'funds', title: 'Mutual funds' },
-  { key: 'stocks', title: 'Stocks and ETFs' },
-  { key: 'us', title: 'US stocks' },
+  { key: 'funds', title: 'Mutual funds', kinds: ['fund'] },
+  { key: 'stocks', title: 'Stocks and ETFs', kinds: ['stock', 'etf', 'bond'] },
+  { key: 'us', title: 'US stocks', kinds: ['us'] },
 ];
-
-const isFundISIN = (isin) => isin.startsWith('INF');
-
-/**
- * The API does not say what a security is. The ISIN of a fund begins with INF,
- * that of an ETF too: it is told by its symbol on the exchange or its name.
- */
-export function groupOf(holding) {
-  if (holding.currency === 'USD') return 'us';
-  if (!isFundISIN(holding.isin)) return 'stocks';
-  const isTraded = holding.symbol || /\.NS$/.test(holding.yahoo_symbol) || /\bETF\b|BEES\b/i.test(holding.name);
-  return isTraded ? 'stocks' : 'funds';
-}
 
 /** Largest first; what has no value comes last, by name. */
 function byValue(a, b) {
@@ -49,7 +36,7 @@ function byValue(a, b) {
 /** The groups that have something, each with its holdings and what they are worth. */
 export function holdingGroups(holdings) {
   return GROUPS.map((group) => {
-    const rows = holdings.filter((h) => groupOf(h) === group.key).sort(byValue);
+    const rows = holdings.filter((h) => group.kinds.includes(h.kind)).sort(byValue);
     return { ...group, rows, value: sum(rows.map((h) => h.value)), hasValue: rows.some((h) => h.value != null) };
   }).filter((group) => group.rows.length > 0);
 }
@@ -66,7 +53,7 @@ export function holdingsOf(owners, owner = '') {
 /** The part of a holding's units whose cost is known, 0 to 1. */
 const knownPart = (h) => {
   const units = D(h.units);
-  return h.cost == null || units.lte(0) ? ZERO : units.minus(D(h.pending_units)).div(units);
+  return h.cost == null || units.lte(0) ? ZERO : units.minus(D(h.cost_pending_units)).div(units);
 };
 
 /** What was paid, in rupees; `rate` is what a dollar is counted at. */
@@ -91,7 +78,7 @@ export function investmentTotals(holdings, rate) {
   const cost = sum(known.map((h) => paid(h, rate)));
   const gain = sum(known.map((h) => h.gain));
   const knownValue = sum(known.map((h) => D(h.value).times(knownPart(h))));
-  const isAllKnown = known.length === priced.length && known.every((h) => D(h.pending_units).isZero());
+  const isAllKnown = known.length === priced.length && known.every((h) => D(h.cost_pending_units).isZero());
   return {
     value,
     cost,
@@ -129,12 +116,12 @@ export function commonPriceDate(holdings) {
   return most?.[0] ?? null;
 }
 
-/** Why a holding has no value; '' when it has one. */
+/** Why a holding has no value; '' when it has one. `sourceless` has the ISINs nobody gives a price for. */
 export function noValueReason(h, sourceless) {
   if (h.value != null) return '';
   if (D(h.units).lt(0)) return 'Earlier units are missing';
   if (h.price != null) return 'Waiting for the dollar rate';
-  return sourceless.has(h.isin) ? 'No price' : 'Price pending';
+  return h.no_price_expected || sourceless.has(h.isin) ? 'No price' : 'No price yet';
 }
 
 // ---- the value over time ----
@@ -182,40 +169,35 @@ const MAIL_KINDS = {
 
 export const mailKind = (kind) => MAIL_KINDS[kind] ?? 'Investment mail';
 
-const ERROR = /^error:\s*/;
-
-/** The newest difference of each holding: the statement of a later month says it again. */
-function newestDifferences(differences) {
-  const newest = new Map();
-  for (const d of differences) {
-    const key = `${d.owner}:${d.isin}`;
-    if (!newest.has(key) || newest.get(key).date <= d.date) newest.set(key, d);
-  }
-  return [...newest.values()];
+/** What did not come and why, the same reason once: [{ error, names }] */
+function byError(failures, nameOf) {
+  const groups = new Map();
+  for (const f of failures) groups.set(f.error, [...(groups.get(f.error) ?? []), ...(f.security ? [nameOf(f)] : [])]);
+  return [...groups].map(([error, names]) => ({ error, names }));
 }
 
 /**
  * What a person should look at. `symbols` are the securities whose price
  * nobody gives: those without a source, and those whose Yahoo symbol brought
- * nothing (`tried`). As long as AMFI's file was not read, a fund without a
- * price is not one of them.
+ * nothing (`tried`, and why in `error`). A failure of the last refresh says
+ * nothing any more once the security was sold, has another symbol or needs
+ * no price.
  */
 export function attention(checks, holdings) {
-  const { last_run: lastRun = '', last_status: status = '' } = checks?.prices ?? {};
-  const failed = ERROR.test(status) ? status.replace(ERROR, '').split('; ') : [];
-  const fundsWereAsked = lastRun !== '' && !failed.some((f) => f.startsWith('AMFI:'));
-  const symbols = (checks?.no_price_source ?? [])
-    .filter((s) => fundsWereAsked || !isFundISIN(s.isin))
-    .map((s) => ({ isin: s.isin, name: s.name, tried: '' }));
-  for (const h of holdings) {
-    const isRefused = h.yahoo_symbol && failed.some((f) => f.startsWith(`${h.yahoo_symbol}: `));
-    if (isRefused && (h.price == null || h.price_stale) && !symbols.some((s) => s.isin === h.isin)) {
-      symbols.push({ isin: h.isin, name: h.name, tried: h.yahoo_symbol });
-    }
-  }
+  const held = new Map(holdings.map((h) => [h.isin, h]));
+  const nameOf = (f) => held.get(f.security).name || f.symbol;
+  const failed = (checks?.last_refresh?.failed ?? []).filter((f) => {
+    const h = held.get(f.security);
+    return !f.security || (h && h.yahoo_symbol === f.symbol && !h.no_price_expected);
+  });
+  const isMendable = (f) => f.security && (held.get(f.security).price == null || held.get(f.security).price_stale);
+  const symbols = [
+    ...(checks?.no_price_source ?? []).map((s) => ({ isin: s.isin, name: s.name, tried: '', error: '' })),
+    ...failed.filter(isMendable).map((f) => ({ isin: f.security, name: nameOf(f), tried: f.symbol, error: f.error })),
+  ];
   // What can be mended by another symbol is said beside its form.
-  const failures = failed.filter((f) => !symbols.some((s) => s.tried && f.startsWith(`${s.tried}: `)));
-  const differences = newestDifferences(checks?.differences ?? []);
+  const failures = byError(failed.filter((f) => !isMendable(f)), nameOf);
+  const differences = checks?.differences ?? [];
   const mails = checks?.mails ?? [];
   return {
     differences,

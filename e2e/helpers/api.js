@@ -89,6 +89,85 @@ export async function resetState() {
   withDB((db) => db.exec('DELETE FROM messages; DELETE FROM budgets'));
 }
 
+/** Takes away all investments; resetState leaves them alone. */
+export function clearInvestments() {
+  withDB((db) => db.exec(`
+    DELETE FROM invest_mails; DELETE FROM invest_prices; DELETE FROM invest_events; DELETE FROM invest_us_trades;
+    DELETE FROM invest_statements; DELETE FROM invest_quotes; DELETE FROM invest_rates; DELETE FROM invest_valuations;
+    DELETE FROM invest_securities;
+    DELETE FROM settings WHERE key IN ('prices_last_run', 'prices_last_status')`));
+}
+
+const scaled = (value, places) => Math.round(Number(value) * 10 ** places);
+
+/**
+ * Investments as the mails and the price sources would leave them: no API
+ * takes them in. The server works out units, cost and value from these rows.
+ *
+ * securities: [{ key, name, symbol, currency, yahoo, quotes: { day: price } }]
+ * statements: [{ owner, date, opening, rows: { key: units }, differences: { key: [tracker, statement] } }];
+ *   the rows of the opening one are what the owner starts with
+ * purchases:  [{ owner, key, date, units, amount }], amount null while it is not known
+ * usTrades:   [{ owner, key, date, units, price, amount }], in dollars
+ * rates: { day: rupees for a dollar }; valuations: [{ owner, date, value }]
+ * mails: [{ owner, kind, subject, state, reason, receivedAt }]
+ */
+export function seedInvestments({
+  securities = [], statements = [], purchases = [], usTrades = [], rates = {}, valuations = [], mails = [],
+  lastRun = '', lastStatus = '',
+}) {
+  const now = new Date().toISOString();
+  withDB((db) => {
+    // A row's id is what the ones that point at it need.
+    const insert = (table, row) => {
+      const columns = Object.keys(row);
+      return db.prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
+        .run(...Object.values(row)).lastInsertRowid;
+    };
+    const addEvent = ({ owner, key, date, units, amount = null, source, amountSource }) => insert('invest_events', {
+      owner, account: '00000042', security: key, side: 'credit', units: scaled(units, 6), event_date: date,
+      event_time: `${date}T10:00:00+05:30`, source, amount_paise: amount == null ? null : scaled(amount, 2),
+      amount_source: amount == null ? '' : amountSource, created_at: now,
+    });
+    for (const { key, name, symbol = '', currency = 'INR', yahoo = '', quotes = {} } of securities) {
+      insert('invest_securities', { key, name, symbol, currency, yahoo });
+      for (const [date, price] of Object.entries(quotes)) {
+        insert('invest_quotes', { security: key, date, price: scaled(price, 4), source: yahoo ? 'yahoo' : 'amfi' });
+      }
+    }
+    for (const { owner, date, opening = false, rows = {}, differences = {} } of statements) {
+      const id = insert('invest_statements', { owner, account: '00000042', date, opening: opening ? 1 : 0, created_at: now });
+      if (opening) {
+        for (const [key, units] of Object.entries(rows)) addEvent({ owner, key, date, units, source: 'opening' });
+      }
+      for (const [key, [tracker, statement]] of Object.entries(differences)) {
+        insert('invest_differences', {
+          statement_id: id, security: key, tracker_units: scaled(tracker, 6), statement_units: scaled(statement, 6),
+        });
+      }
+    }
+    for (const p of purchases) addEvent({ ...p, source: 'cdsl', amountSource: p.key.startsWith('INF') ? 'coin' : 'contract_note' });
+    usTrades.forEach(({ owner, key, date, units, price, amount }, i) => insert('invest_us_trades', {
+      owner, trade_date: date, line: i + 1, security: key, side: 'credit', settles: date, units: scaled(units, 6),
+      price: scaled(price, 4), amount_cents: scaled(amount, 2), charges_cents: 0, created_at: now,
+    }));
+    for (const [date, rate] of Object.entries(rates)) insert('invest_rates', { date, usd_inr: scaled(rate, 4) });
+    for (const { owner, date, value } of valuations) {
+      insert('invest_valuations', { owner, date, value_paise: scaled(value, 2), cost_paise: 0, gain_paise: 0, unpriced: 0 });
+    }
+    for (const { key, value } of [{ key: 'prices_last_run', value: lastRun }, { key: 'prices_last_status', value: lastStatus }]) {
+      if (value) db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value);
+    }
+    for (const { owner, kind, subject, state, reason = '', receivedAt } of mails) {
+      const id = insert('messages', {
+        source: 'email', owner, sender: 'mails@broker.example', body: subject, received_at: receivedAt,
+        status: 'ignored', parse_note: 'Not a transaction: investment mail', created_at: now,
+      });
+      insert('invest_mails', { message_id: id, kind, state, reason });
+    }
+  });
+}
+
 // What the phone's SMS forwarder sends.
 export async function postSMS({ sender, body, receivedAt, deviceIdentifier = 'phone1' }) {
   const res = await apiFetch('/api/sms/', {
@@ -190,8 +269,9 @@ export async function deleteAllBackups() {
 
 // The local date, as the app and the backend count days; the UTC date is still
 // yesterday until 05:30 in India.
-const todayISO = () => {
+export const todayISO = (daysAgo = 0) => {
   const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 };
 

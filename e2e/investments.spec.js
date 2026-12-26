@@ -5,13 +5,14 @@ import { clearInvestments, resetState, seedInvestments, todayISO } from './helpe
 const FUND = 'INF879O01027';
 const ETF = 'INF204KB14I2';
 const BANK = 'INE090A01021';
+const GOLD_BOND = 'IN0020990011';
 const [yesterday, monthAgo] = [todayISO(1), todayISO(30)];
 const dayWords = (day) => new Date(`${day}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 const HOUSEHOLD = {
   securities: [
-    { key: FUND, name: 'PARAG PARIKH FLEXI CAP FUND', quotes: { [yesterday]: 80 } },
-    { key: ETF, name: 'NIPPON INDIA ETF NIFTY 50 BEES', symbol: 'NIFTYBEES', yahoo: 'NIFTYBEES.NS', quotes: { [yesterday]: 250 } },
+    { key: FUND, name: 'PARAG PARIKH FLEXI CAP FUND', amfi: 'fund', quotes: { [yesterday]: 80 } },
+    { key: ETF, name: 'NIPPON INDIA ETF NIFTY 50 BEES', symbol: 'NIFTYBEES', yahoo: 'NIFTYBEES.NS', amfi: 'etf', quotes: { [yesterday]: 250 } },
     { key: BANK, name: 'ICICI BANK LTD' },
     { key: 'US:AAPL', name: 'APPLE INC', symbol: 'AAPL', currency: 'USD', yahoo: 'AAPL', quotes: { [todayISO(2)]: 200 } },
   ],
@@ -29,8 +30,7 @@ const HOUSEHOLD = {
     { owner: 'Asha', date: todayISO(3), value: 140000 }, { owner: 'Ravi', date: todayISO(3), value: 39000 },
     { owner: 'Asha', date: yesterday, value: 150000 }, { owner: 'Ravi', date: yesterday, value: 40000 },
   ],
-  lastRun: `${yesterday}T23:00:00+05:30`,
-  lastStatus: 'ok',
+  lastRefresh: { at: `${yesterday}T23:00:00+05:30`, outcome: 'ok', priced: 3, failed: [] },
 };
 
 test.beforeEach(async ({ page }) => {
@@ -57,7 +57,7 @@ test('the page shows what is held, by group and by owner', async ({ page }) => {
   await expect(total).toContainText('+₹4,000');
   await expect(total).toContainText('+3.8%');
   await expect(total).toContainText('The cost is known for 58% of the holdings.');
-  await expect(total).toContainText('1 holding has no value yet and is not counted.');
+  await expect(total).toContainText('1 holding has no value and is not counted.');
   await expect(page.getByRole('region', { name: 'Value over time' })).toBeVisible();
 
   const funds = page.getByRole('region', { name: 'Mutual funds' }).getByRole('listitem');
@@ -70,6 +70,7 @@ test('the page shows what is held, by group and by owner', async ({ page }) => {
   await expect(stocks.nth(0)).toContainText('NIPPON INDIA ETF');
   await expect(stocks.nth(0)).toContainText('+₹5,000 (+25.0%)');
   await expect(stocks.nth(1)).toContainText('No price');
+  await expect(stocks.nth(1)).toContainText('Cost not known yet');
   const us = page.getByRole('region', { name: 'US stocks' });
   await expect(us).toContainText(`2.5 units · $200.00 each · price of ${dayWords(todayISO(2))}`);
   await expect(us.getByRole('listitem')).toContainText('₹45,000');
@@ -107,17 +108,24 @@ test('what is wrong is listed, and nothing when all is well', async ({ page }) =
     ...held,
     statements: [...held.statements, { owner: 'Asha', date: yesterday, differences: { [BANK]: [10, 15] } }],
     mails: [
-      { owner: 'Asha', kind: 'contract_note', subject: 'Combined Equity Contract Note', state: 'unreadable', reason: 'the charges do not add up', receivedAt: `${yesterday}T20:00:00+05:30` },
-      { owner: 'Ravi', kind: 'statement', subject: 'Monthly Demat Transaction with Holding Statement', state: 'waiting', reason: 'no password file', receivedAt: `${yesterday}T09:00:00+05:30` },
+      { owner: 'Asha', kind: 'contract_note', subject: 'Combined Equity Contract Note', state: 'unreadable', reason: 'The figures in it do not add up', receivedAt: `${yesterday}T20:00:00+05:30` },
+      { owner: 'Ravi', kind: 'statement', subject: 'Monthly Demat Transaction with Holding Statement', state: 'waiting', reason: 'The PDF password file is missing on the server', receivedAt: `${yesterday}T09:00:00+05:30` },
     ],
-    lastStatus: 'error: USD to INR: no answer',
+    lastRefresh: {
+      at: `${yesterday}T23:00:00+05:30`, outcome: 'partial', priced: 3,
+      failed: [
+        { security: ETF, symbol: 'NIFTYBEES.NS', source: 'yahoo', error: 'Yahoo did not answer' },
+        { security: '', symbol: '', source: 'frankfurter', error: 'The source of the dollar rate did not answer' },
+      ],
+    },
   });
   await page.reload();
   await expect(block).toContainText(`Asha · 10 units here, 15 in the statement of ${dayWords(yesterday)}`);
   await expect(block).toContainText('could not be read');
-  await expect(block).toContainText('the charges do not add up');
+  await expect(block).toContainText('The figures in it do not add up');
   await expect(block).toContainText('waiting, tried again by itself');
-  await expect(block).toContainText('USD to INR: no answer');
+  await expect(block).toContainText('Yahoo did not answer: NIPPON INDIA ETF NIFTY 50 BEES');
+  await expect(block).toContainText('The source of the dollar rate did not answer');
 });
 
 test('a security without a price gets its Yahoo symbol, then its price', async ({ page }) => {
@@ -135,7 +143,7 @@ test('a security without a price gets its Yahoo symbol, then its price', async (
   await block.getByRole('button', { name: 'Save' }).click();
   await expect(block).toHaveCount(0);
   const row = page.getByRole('region', { name: 'Stocks and ETFs' }).getByRole('listitem').filter({ hasText: 'ICICI BANK LTD' });
-  await expect(row).toContainText('Price pending');
+  await expect(row).toContainText('No price yet');
 
   // The refresh of the server, without its sources.
   await page.unroute('**/api/investments/prices/refresh');
@@ -146,9 +154,69 @@ test('a security without a price gets its Yahoo symbol, then its price', async (
       ...HOUSEHOLD,
       securities: HOUSEHOLD.securities.map((s) => (s.key === BANK ? { ...s, yahoo: 'ICICIBANK.NS', quotes: { [yesterday]: 1300 } } : s)),
     });
-    await route.fulfill({ json: { date: todayISO(), priced: 4, failed: [] } });
+    await route.fulfill({ json: { at: new Date().toISOString(), outcome: 'ok', priced: 4, failed: [] } });
   });
   await page.getByRole('button', { name: 'Refresh prices' }).click();
   await expect(page.getByText('Prices refreshed')).toBeVisible();
   await expect(row).toContainText('₹13,000');
+});
+
+test('a gold bond stays without a price, and is not asked about again', async ({ page }) => {
+  seedInvestments({
+    ...HOUSEHOLD,
+    securities: [...HOUSEHOLD.securities.filter((s) => s.key !== BANK), { key: GOLD_BOND, name: 'GOI SGB 2031' }],
+    statements: [{ owner: 'Asha', date: monthAgo, opening: true, rows: { [FUND]: 1000, [GOLD_BOND]: 8 } }],
+  });
+  await page.goto('/investments');
+  const block = page.getByRole('region', { name: 'Needs attention' });
+  await block.getByRole('button', { name: 'Do not ask again for a price of GOI SGB 2031' }).click();
+  await expect(page.getByText('GOI SGB 2031 stays in the list without a price')).toBeVisible();
+  await expect(block).toHaveCount(0);
+
+  await page.reload();
+  const total = page.getByRole('region', { name: 'Total' });
+  await expect(total).toContainText('₹1,90,000');
+  await expect(total).toContainText('1 holding has no value and is not counted.');
+  const row = page.getByRole('region', { name: 'Stocks and ETFs' }).getByRole('listitem').filter({ hasText: 'GOI SGB 2031' });
+  await expect(row.getByText('No price', { exact: true })).toBeVisible();
+  await expect(block).toHaveCount(0);
+});
+
+test('a mail that could not be read is tried again', async ({ page }) => {
+  const mail = {
+    owner: 'Asha', kind: 'demat', sender: 'services@cdslindia.co.in', state: 'unreadable', reason: 'An old reason',
+    receivedAt: `${yesterday}T20:00:00+05:30`,
+  };
+  const [year, month, day] = todayISO(5).split('-');
+  seedInvestments({
+    ...HOUSEHOLD,
+    mails: [
+      { ...mail, subject: 'Transactions In Your Demat Account', text: 'A new layout' },
+      {
+        ...mail,
+        subject: 'Transactions In Your Demat Account now',
+        text: [
+          'Following is/are the list of transactions for your Demat account ending with *00000042',
+          'Sr. No. Company Name ISIN Quantity Type Date',
+          `1 ICICI BANK LTD ${BANK} 5.000 Credit ${day}/${month}/${year} 11:07:10`,
+          'For further queries, please contact',
+        ].join('\n'),
+      },
+    ],
+  });
+  await page.goto('/investments');
+  const block = page.getByRole('region', { name: 'Needs attention' });
+  await expect(block.getByText('An old reason')).toHaveCount(2);
+
+  const buttons = block.getByRole('button', { name: 'Try again' });
+  await buttons.nth(0).click(); // the newest first: the one that is complete
+  await expect(page.getByText('The mail was read')).toBeVisible();
+  await expect(buttons).toHaveCount(1);
+  const bank = page.getByRole('region', { name: 'Stocks and ETFs' }).getByRole('listitem').filter({ hasText: 'ICICI BANK LTD' });
+  await expect(bank).toContainText('15 units');
+
+  await buttons.click();
+  await expect(page.getByText(/^The mail could not be read again\. It is written in a form/)).toBeVisible();
+  await expect(block.getByText('An old reason')).toHaveCount(0);
+  await expect(block.getByText('It is written in a form that the tracker does not know', { exact: true })).toBeVisible();
 });

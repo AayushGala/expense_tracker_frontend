@@ -37,8 +37,8 @@ const HOUSEHOLD = {
 test.beforeEach(async ({ page }) => {
   await resetState();
   clearInvestments();
-  // Never the real price sources.
-  await page.route('**/api/investments/prices/refresh', (route) => route.abort());
+  // Never the real sources.
+  await page.route(/\/api\/investments\/(prices|allocation)\/refresh$/, (route) => route.abort());
 });
 test.afterAll(async () => {
   clearInvestments();
@@ -246,6 +246,206 @@ test('on a phone the holdings are a list that fits', async ({ page }) => {
   expect(await fits()).toBe(true);
 });
 
+test('everyone together has one return, that of the household', async ({ page }) => {
+  seedInvestments({
+    securities: [HOUSEHOLD.securities[0]],
+    statements: ['Asha', 'Ravi'].map((owner) => ({ owner, date: monthAgo, opening: true, rows: { [FUND]: 1000 } })),
+    history: [
+      { owner: 'Asha', type: 'buy', key: FUND, date: yearAgo, units: 1000, price: 64 },
+      { owner: 'Ravi', type: 'buy', key: FUND, date: yearAgo, units: 1000, price: 100 },
+    ],
+  });
+  await page.goto('/investments');
+  // 1,60,000 a year after 1,64,000.
+  const total = page.getByRole('region', { name: 'Total' });
+  await expect(total).toContainText('₹1,60,000');
+  await expect(total).toContainText('XIRR, a year−2.4%');
+  await expect(total).not.toContainText('Asha');
+  await expect(page.getByRole('region', { name: 'Categories' }).getByRole('button')).toContainText('XIRR−2.4%');
+  await page.getByRole('button', { name: 'Combined', exact: true }).click();
+  await page.getByRole('option', { name: 'Asha' }).click();
+  await expect(total).toContainText('XIRR, a year+25.0%');
+});
+
+// 1,50,000 in all: of the fund 1,20,000, the bank 15,000, silver 10,000, and 5,000 of what nobody knows.
+const SILVER = 'INF000X01BB1';
+const UNKNOWN = 'INF000X01CC9';
+const TWO = {
+  securities: [
+    {
+      ...HOUSEHOLD.securities[0],
+      contents: {
+        date: '2026-11-30', mix: { large: 60, mid: 10, international: 15, debt: 5, cash: 10 },
+        holdings: [[BANK, 'ICICI Bank Limited', 8], ['INE040A01034', 'HDFC Bank Limited', 7], ['US02079K3059', 'Alphabet Inc', 5],
+          ...Array.from({ length: 30 }, (_, i) => [`INE${String(i).padStart(3, '0')}Z01010`, `Small company ${i + 1}`, 0.5])],
+        sectors: { 'Financial Services': 30, 'Information Technology': 10 },
+      },
+    },
+    { key: BANK, name: 'ICICI BANK LTD', symbol: 'ICICIBANK', yahoo: 'ICICIBANK.NS', quotes: { [yesterday]: 150 } },
+    { key: SILVER, name: 'SAMPLE SILVER ETF', amfi: 'etf', quotes: { [yesterday]: 100 } },
+    { key: UNKNOWN, name: 'SAMPLE FOCUSED FUND', amfi: 'fund', quotes: { [yesterday]: 50 }, compositionError: 'Advisorkhoj has no page for this fund' },
+  ],
+  sizes: { date: '2026-06-30', companies: { [BANK]: ['ICICI Bank Ltd', 'large'], INE040A01034: ['HDFC Bank Ltd', 'large'] } },
+  statements: [
+    { owner: 'Asha', date: monthAgo, opening: true, rows: { [FUND]: 1000, [BANK]: 100, [SILVER]: 100 } },
+    { owner: 'Ravi', date: monthAgo, opening: true, rows: { [FUND]: 500, [UNKNOWN]: 100 } },
+  ],
+};
+const allocationOf = (page) => ({
+  summary: page.getByRole('region', { name: 'Allocation' }),
+  buckets: page.getByRole('region', { name: 'Where the money is' }),
+  companies: page.getByRole('region', { name: 'Top companies' }),
+  sectors: page.getByRole('region', { name: 'Sectors' }),
+  attention: page.getByRole('region', { name: 'Needs attention' }),
+});
+const fitsWidth = (page) => page.getByRole('main').evaluate((el) => el.scrollWidth <= el.clientWidth);
+
+test('the allocation shows where the money is, of everyone and of one', async ({ page }) => {
+  seedInvestments(TWO);
+  await page.goto('/investments');
+  await page.getByRole('tab', { name: 'Allocation' }).click();
+  await expect(page).toHaveURL(/\?view=allocation$/);
+  const { summary, buckets } = allocationOf(page);
+  await expect(summary).toContainText('₹1,50,000');
+  await expect(summary).toContainText('LargeMid66.0%₹99,000');
+  await expect(summary).toContainText('International12.0%₹18,000');
+  await expect(summary).toContainText('DebtCash12.0%₹18,000');
+  await expect(summary).toContainText('Gold & silverSilver6.7%₹10,000');
+  await expect(summary).toContainText('Unclassified3.3%₹5,000');
+  await expect(summary.getByRole('img', { name: /^Large cap 58\.0%, Mid cap 8\.0%, International 12\.0%/ })).toBeVisible();
+  await expect(summary).toContainText('Fund portfolios of 30 Nov 2026 · Stock sizes of 30 Jun 2026');
+
+  await expect(buckets.getByRole('button')).toHaveCount(7);
+  await expect(buckets).toContainText('Nothing in: Small cap, Gold, Other');
+  await expect(buckets.getByRole('button', { name: /^Unclassified/ })).toContainText('Not known what it is made of');
+  const large = buckets.getByRole('button', { name: /^Large cap/ });
+  await expect(large).toContainText('₹87,00058.0%');
+  await large.click();
+  const from = buckets.getByRole('list', { name: 'Holdings in Large cap' }).getByRole('listitem');
+  await expect(from).toHaveCount(2);
+  await expect(from.nth(0)).toContainText('₹72,00082.8%');
+  await expect(from.nth(1)).toContainText('ICICI Bank Ltd₹15,00017.2%');
+  await large.click();
+  await expect(from).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Combined', exact: true }).click();
+  await page.getByRole('option', { name: 'Ravi' }).click();
+  await expect(page).toHaveURL(/view=allocation&owner=Ravi$/);
+  await expect(summary).toContainText('₹45,000');
+  await page.reload();
+  await expect(summary).toContainText('₹45,000');
+  await expect(summary).not.toContainText('Stock sizes');
+  await page.getByRole('tab', { name: 'Holdings' }).click();
+  await expect(page).toHaveURL(/\/investments\?owner=Ravi$/);
+  await expect(page.getByRole('region', { name: 'Total' })).toContainText('₹45,000');
+});
+
+test('the companies are those in the funds and those held directly, with their sectors', async ({ page }) => {
+  seedInvestments(TWO);
+  await page.goto('/investments?view=allocation');
+  const { companies, sectors } = allocationOf(page);
+  const rows = companies.getByRole('row');
+  await expect(rows).toHaveCount(11); // with the titles
+  await expect(rows.nth(1)).toContainText('ICICI Bank Ltd₹15,000 held directly₹24,60016.4%');
+  await expect(rows.nth(2)).toContainText('HDFC Bank Ltd₹8,4005.6%');
+  await expect(rows.nth(3)).toContainText('Alphabet Inc₹6,0004.0%');
+  await expect(companies).toContainText('33 companies');
+  const more = companies.getByRole('button', { name: 'Show more' });
+  await more.click();
+  await expect(rows).toHaveCount(34);
+  await expect(more).toHaveCount(0);
+
+  await expect(sectors.getByRole('listitem')).toHaveCount(2);
+  await expect(sectors.getByRole('listitem').nth(0)).toContainText('Financial Services₹36,00024.0%');
+  await expect(sectors).toContainText('₹15,000 in stocks held directly is not here');
+});
+
+test('what a fund is made of is entered by hand, and taken back', async ({ page }) => {
+  seedInvestments(TWO);
+  await page.goto('/investments?view=allocation');
+  const { summary, buckets, attention } = allocationOf(page);
+  await expect(attention).toContainText('Advisorkhoj has no page for this fund');
+  await attention.getByRole('button', { name: /^Enter what it is made of/ }).click();
+  const save = attention.getByRole('button', { name: 'Save' });
+  await attention.getByLabel('Mid cap %').fill('60');
+  await expect(attention.getByRole('status')).toHaveText('Adds up to 60%, and must be 100%');
+  await expect(save).toBeDisabled();
+  await attention.getByLabel('Small cap %').fill('39.5');
+  await attention.getByLabel('Cash %').fill('0.5');
+  await save.click();
+  await expect(attention).toHaveCount(0);
+  await expect(buckets.getByRole('button', { name: /^Mid cap/ })).toContainText('₹15,00010.0%');
+  await expect(buckets.getByRole('button', { name: /^Small cap/ })).toContainText('₹1,975');
+  await expect(buckets.getByRole('button', { name: /^Unclassified/ })).toHaveCount(0);
+
+  await summary.getByRole('button', { name: /^Take back what was entered for Sample Focused Fund/ }).click();
+  await expect(buckets.getByRole('button', { name: /^Unclassified/ })).toBeVisible();
+  await attention.getByRole('button', { name: /^Enter its Advisorkhoj name/ }).click();
+  await attention.getByLabel(/^Advisorkhoj name of/).fill('a?b');
+  await attention.getByRole('button', { name: 'Save' }).click();
+  await expect(attention.getByText(/an Advisorkhoj name is that of a fund there/i)).toBeVisible();
+  await attention.getByLabel(/^Advisorkhoj name of/).fill('Sample-Focused-Fund');
+  await attention.getByRole('button', { name: 'Save' }).click();
+  await expect(attention).toHaveCount(0);
+});
+
+test('without any contents the allocation asks for them, and says what did not come', async ({ page }) => {
+  const [fund] = TWO.securities;
+  const unread = { securities: [{ ...fund, contents: undefined }], statements: [{ owner: 'Asha', date: monthAgo, opening: true, rows: { [FUND]: 1000 } }] };
+  const error = 'Advisorkhoj, which tells what funds hold, did not answer';
+  const failed = [{ security: FUND, symbol: '', source: 'advisorkhoj', error }];
+  seedInvestments(unread);
+  await page.goto('/investments?view=allocation');
+  await expect(page.getByText('It is not known yet what your holdings are made of')).toBeVisible();
+
+  const answers = [
+    [{ ...unread, securities: [{ ...unread.securities[0], compositionError: error }] }, { outcome: 'failed', read: 0, failed }],
+    [{ ...unread, securities: [fund], sizes: TWO.sizes, lastRefresh: { at: `${yesterday}T23:00:00+05:30`, outcome: 'partial', priced: 1, failed: [{ security: '', symbol: '', source: 'amfi_sizes', error: 'AMFI did not answer' }] } },
+      { outcome: 'ok', read: 1, failed: [] }],
+  ];
+  await page.route('**/api/investments/allocation/refresh', async (route) => {
+    const [seeds, answer] = answers.shift();
+    clearInvestments();
+    seedInvestments(seeds);
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    await route.fulfill({ json: { at: new Date().toISOString(), ...answer } });
+  });
+  await page.getByRole('button', { name: 'Refresh allocation' }).click();
+  await expect(page.getByRole('button', { name: 'Refreshing…' })).toBeVisible();
+  await expect(page.getByText(`Nothing came, so what was known stays. ${error}.`)).toBeVisible();
+  const { summary, attention } = allocationOf(page);
+  await expect(attention).toContainText(error);
+  await page.getByRole('button', { name: 'Refresh allocation' }).click();
+  await expect(page.getByText('Allocation refreshed')).toBeVisible();
+  await expect(summary).toContainText('₹80,000');
+  await expect(attention).toContainText('The last refresh of the allocation did not get everything');
+  await expect(attention).toContainText('AMFI did not answer');
+});
+
+test('hidden amounts stay hidden in the allocation, its shares do not', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('hideAmounts', '1'));
+  seedInvestments(TWO);
+  await page.goto('/investments?view=allocation');
+  const { summary, buckets, sectors } = allocationOf(page);
+  await buckets.getByRole('button', { name: /^Large cap/ }).click();
+  await expect(summary).toContainText('66.0%');
+  await expect(buckets).toContainText('82.8%');
+  await expect(sectors).toContainText('24.0%');
+  await expect(page.getByText(/[₹$]\s*\d/)).toHaveCount(0);
+  await expect(page.locator('[title*="₹1"], [title*="₹8"]')).toHaveCount(0);
+});
+
+test('on a phone the allocation fits', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  seedInvestments(TWO);
+  await page.goto('/investments?view=allocation');
+  const { summary, buckets, attention } = allocationOf(page);
+  await expect(summary).toContainText('₹1,50,000');
+  await buckets.getByRole('button', { name: /^Large cap/ }).click();
+  await attention.getByRole('button', { name: /^Enter what it is made of/ }).click();
+  expect(await fitsWidth(page)).toBe(true);
+});
+
 test('without holdings the page says when they come', async ({ page }) => {
   await page.goto('/investments');
   await expect(page.getByText('No holdings yet')).toBeVisible();
@@ -305,7 +505,6 @@ test('a security without a price gets its Yahoo symbol, then its price', async (
   await expect(row).toContainText('No price yet');
 
   // The refresh of the server, without its sources.
-  await page.unroute('**/api/investments/prices/refresh');
   await page.route('**/api/investments/prices/refresh', async (route) => {
     expect(route.request().method()).toBe('POST');
     clearInvestments();

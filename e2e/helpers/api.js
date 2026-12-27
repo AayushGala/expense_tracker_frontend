@@ -95,9 +95,12 @@ export function clearInvestments() {
     DELETE FROM invest_mails; DELETE FROM invest_prices; DELETE FROM invest_events; DELETE FROM invest_us_trades;
     DELETE FROM invest_history; DELETE FROM invest_trade_rates;
     DELETE FROM invest_statements; DELETE FROM invest_quotes; DELETE FROM invest_rates; DELETE FROM invest_valuations;
+    DELETE FROM invest_compositions; DELETE FROM invest_fund_holdings; DELETE FROM invest_fund_sectors; DELETE FROM invest_caps;
     DELETE FROM invest_securities;
-    DELETE FROM settings WHERE key IN ('prices_last_run', 'prices_last_refresh')`));
+    DELETE FROM settings WHERE key IN ('prices_last_run', 'prices_last_refresh', 'invest_caps')`));
 }
+
+const BUCKETS = ['large', 'mid', 'small', 'international', 'debt', 'cash', 'gold', 'silver', 'other'];
 
 const scaled = (value, places) => Math.round(Number(value) * 10 ** places);
 
@@ -105,8 +108,11 @@ const scaled = (value, places) => Math.round(Number(value) * 10 ** places);
  * Investments as the mails and the price sources would leave them: no API
  * takes them in. The server works out units, cost and value from these rows.
  *
- * securities: [{ key, name, symbol, currency, yahoo, nse, amfi, quotes: { day: price } }];
+ * securities: [{ key, name, symbol, currency, yahoo, nse, amfi, quotes: { day: price }, contents, compositionError }];
  *   amfi is what the file of all funds says: 'fund', 'etf', 'absent', or '' while it was not read
+ *   contents is what Advisorkhoj says of a fund, in percent: { date, mix: { large, ... }, holdings: [[isin, name, percent]],
+ *   sectors: { name: percent } }, the mix adding up to 100; compositionError why it says nothing
+ * sizes: { date, companies: { isin: [name, 'large' | 'mid' | 'small'] } }, AMFI's list
  * statements: [{ owner, date, opening, rows: { key: units }, differences: { key: [tracker, statement] } }];
  *   the rows of the opening one are what the owner starts with
  * history: [{ owner, type, key, date, units, price, to, toUnits, costPart, note }], oldest first: what was traded
@@ -120,7 +126,7 @@ const scaled = (value, places) => Math.round(Number(value) * 10 ** places);
  */
 export function seedInvestments({
   securities = [], statements = [], purchases = [], usTrades = [], rates = {}, tradeRates = {}, history = [], valuations = [], mails = [],
-  lastRefresh = null,
+  lastRefresh = null, sizes = null,
 }) {
   const now = new Date().toISOString();
   withDB((db) => {
@@ -135,8 +141,19 @@ export function seedInvestments({
       event_time: `${date}T10:00:00+05:30`, source, amount_paise: amount == null ? null : scaled(amount, 2),
       amount_source: amount == null ? '' : amountSource, created_at: now,
     });
-    for (const { key, name, symbol = '', currency = 'INR', yahoo = '', nse = '', amfi = '', quotes = {} } of securities) {
-      insert('invest_securities', { key, name, symbol, currency, yahoo, nse, amfi });
+    const addContents = (security, { date, mix, holdings = [], sectors = {} }) => {
+      insert('invest_compositions', {
+        security, source: 'advisorkhoj', scheme: 'Seeded', date, fetched_at: now,
+        ...Object.fromEntries(BUCKETS.map((bucket) => [bucket, scaled(mix[bucket] ?? 0, 2)])),
+      });
+      holdings.forEach(([isin, name, percent], i) => insert('invest_fund_holdings', {
+        security, line: i + 1, isin, name, percent: scaled(percent, 2), company: 1,
+      }));
+      for (const [name, percent] of Object.entries(sectors)) insert('invest_fund_sectors', { security, name, percent: scaled(percent, 2) });
+    };
+    for (const { key, name, symbol = '', currency = 'INR', yahoo = '', nse = '', amfi = '', quotes = {}, contents, compositionError = '' } of securities) {
+      insert('invest_securities', { key, name, symbol, currency, yahoo, nse, amfi, composition_error: compositionError });
+      if (contents) addContents(key, contents);
       for (const [date, price] of Object.entries(quotes)) {
         insert('invest_quotes', { security: key, date, price: scaled(price, 4), source: nse ? 'nse' : yahoo ? 'yahoo' : 'amfi' });
       }
@@ -171,6 +188,10 @@ export function seedInvestments({
     for (const [date, rate] of Object.entries(tradeRates)) insert('invest_trade_rates', { date, usd_inr: scaled(rate, 4) });
     for (const { owner, date, value } of valuations) {
       insert('invest_valuations', { owner, date, value_paise: scaled(value, 2), cost_paise: 0, gain_paise: 0, unpriced: 0 });
+    }
+    if (sizes) {
+      insert('settings', { key: 'invest_caps', value: JSON.stringify({ date: sizes.date, fetched_at: now }) });
+      for (const [isin, [name, size]] of Object.entries(sizes.companies)) insert('invest_caps', { isin, name, size });
     }
     if (lastRefresh) insert('settings', { key: 'prices_last_refresh', value: JSON.stringify(lastRefresh) });
     for (const { owner, kind, sender = 'mails@broker.example', subject, text = '', state, reason = '', receivedAt } of mails) {

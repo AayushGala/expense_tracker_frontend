@@ -283,18 +283,30 @@ function byError(failures, nameOf) {
   return [...groups].map(([error, names]) => ({ error, names }));
 }
 
+/** Of what the funds hold and how large the companies are, not of a price. */
+export const isContentFailure = (f) => f.source === 'advisorkhoj' || f.source === 'amfi_sizes';
+
 /**
  * What a person should look at. `symbols` are the securities whose price
  * nobody gives: those without a source, and those whose symbol brought nothing
  * (`tried`, and why in `error`). `source` is who is asked with a symbol: 'nse'
  * for a bond, which Yahoo Finance does not have, else 'yahoo'. A failure of the last refresh says
  * nothing any more once the security was sold, has another symbol or needs
- * no price.
+ * no price. `compositions` are the securities of which it is not known what
+ * they are made of, and `contentFailures` what did not come of the others.
  */
 export function attention(checks, holdings) {
   const held = new Map(holdings.map((h) => [h.isin, h]));
   const nameOf = (f) => held.get(f.security).name || f.symbol;
-  const failed = (checks?.last_refresh?.failed ?? []).filter((f) => {
+  const allFailed = checks?.last_refresh?.failed ?? [];
+  const compositions = checks?.no_composition ?? [];
+  const unknown = new Set(compositions.map((s) => s.isin));
+  const contentFailures = byError(
+    allFailed.filter((f) => isContentFailure(f) && (!f.security || (held.has(f.security) && !unknown.has(f.security)))),
+    nameOf,
+  );
+  const failed = allFailed.filter((f) => {
+    if (isContentFailure(f)) return false;
     const h = held.get(f.security);
     return !f.security || (h && (h.nse_symbol || h.yahoo_symbol) === f.symbol && !h.no_price_expected);
   });
@@ -315,6 +327,8 @@ export function attention(checks, holdings) {
     mails,
     symbols,
     failures,
-    isEmpty: differences.length + mails.length + symbols.length + failures.length === 0,
+    compositions,
+    contentFailures,
+    isEmpty: [differences, mails, symbols, failures, compositions, contentFailures].every((list) => list.length === 0),
   };
 }

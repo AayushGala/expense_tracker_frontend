@@ -261,6 +261,18 @@ describe('attention', () => {
     expect(attention(refreshed(failure('A', 'GOLD.NS')), [{ ...bond, yahoo_symbol: 'GOLD.NS', nse_symbol: 'SGBX' }]).isEmpty).toBe(true);
   });
 
+  it('keeps what the funds hold apart from the prices', () => {
+    const held = [holding({ isin: 'A', name: 'New fund', ...NO_PRICE }), holding({ isin: 'B', name: 'Old fund' })];
+    const contents = (security, error) => ({ security, symbol: '', source: 'advisorkhoj', error });
+    const none = { isin: 'A', name: 'New fund', symbol: '', reason: 'No page' };
+    const found = attention({
+      ...refreshed(contents('A', 'No page'), contents('B', 'No answer'), contents('SOLD', 'No answer'), { ...contents('', 'No list'), source: 'amfi_sizes' }),
+      no_composition: [none],
+    }, held);
+    expect(found).toMatchObject({ symbols: [], failures: [], compositions: [none], isEmpty: false });
+    expect(found.contentFailures).toEqual([{ error: 'No answer', names: ['Old fund'] }, { error: 'No list', names: [] }]);
+  });
+
   it('forgets a failure once the security has another symbol, needs no price or is sold', () => {
     const held = [
       holding({ isin: 'A', yahoo_symbol: 'NEW.NS', ...NO_PRICE }),

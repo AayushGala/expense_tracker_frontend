@@ -185,10 +185,16 @@ const api = {
   getSecurityTrades: (isin, page = 1) =>
     request('GET', `/api/investments/trades${qs({ security: isin, page, page_size: 200 })}`),
   getValuations: () => request('GET', '/api/investments/valuations'),
+  // What it is all made of, looking inside the funds; `top` is how many
+  // companies and sectors are listed.
+  getAllocation: (top) => request('GET', `/api/investments/allocation${qs({ top })}`),
+  // Asks now what each fund holds; takes about two seconds for each.
+  refreshAllocation: () => request('POST', '/api/investments/allocation/refresh'),
   getInvestmentChecks: () => request('GET', '/api/investments/checks'),
   // Asks the price sources now; takes about a second for each stock.
   refreshPrices: () => request('POST', '/api/investments/prices/refresh'),
-  // changes: { yahoo_symbol }, { nse_symbol } (bonds) and/or { no_price_expected }
+  // changes: { yahoo_symbol }, { nse_symbol } (bonds), { no_price_expected },
+  // { advisorkhoj_name } (funds) and/or { composition: { large: '60', ... } }
   updateSecurity: (isin, changes) =>
     request('PUT', `/api/investments/securities/${encodeURIComponent(isin)}`, changes),
 

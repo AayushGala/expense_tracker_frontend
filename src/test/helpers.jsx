@@ -96,8 +96,10 @@ export function createMockApi(overrides = {}) {
     getSoldHoldings: vi.fn().mockResolvedValue({ owners: [] }),
     getSecurityTrades: vi.fn().mockResolvedValue({ count: 0, page: 1, pages: 0, results: [] }),
     getValuations: vi.fn().mockResolvedValue({ owners: [] }),
+    getAllocation: vi.fn().mockResolvedValue({ all: null, owners: [], securities: [] }),
+    refreshAllocation: vi.fn().mockResolvedValue({ at: '2026-12-24T23:00:00+05:30', outcome: 'ok', read: 0, failed: [] }),
     getInvestmentChecks: vi.fn().mockResolvedValue({
-      differences: [], mails: [], no_price_source: [], last_refresh: null,
+      differences: [], mails: [], no_price_source: [], no_composition: [], last_refresh: null,
     }),
     refreshPrices: vi.fn().mockResolvedValue({ at: '2026-12-24T23:00:00+05:30', outcome: 'ok', priced: 0, failed: [] }),
     updateSecurity: vi.fn().mockResolvedValue(null),

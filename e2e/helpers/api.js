@@ -93,6 +93,7 @@ export async function resetState() {
 export function clearInvestments() {
   withDB((db) => db.exec(`
     DELETE FROM invest_mails; DELETE FROM invest_prices; DELETE FROM invest_events; DELETE FROM invest_us_trades;
+    DELETE FROM invest_history; DELETE FROM invest_trade_rates;
     DELETE FROM invest_statements; DELETE FROM invest_quotes; DELETE FROM invest_rates; DELETE FROM invest_valuations;
     DELETE FROM invest_securities;
     DELETE FROM settings WHERE key IN ('prices_last_run', 'prices_last_refresh')`));
@@ -104,18 +105,21 @@ const scaled = (value, places) => Math.round(Number(value) * 10 ** places);
  * Investments as the mails and the price sources would leave them: no API
  * takes them in. The server works out units, cost and value from these rows.
  *
- * securities: [{ key, name, symbol, currency, yahoo, amfi, quotes: { day: price } }];
+ * securities: [{ key, name, symbol, currency, yahoo, nse, amfi, quotes: { day: price } }];
  *   amfi is what the file of all funds says: 'fund', 'etf', 'absent', or '' while it was not read
  * statements: [{ owner, date, opening, rows: { key: units }, differences: { key: [tracker, statement] } }];
  *   the rows of the opening one are what the owner starts with
+ * history: [{ owner, type, key, date, units, price, to, toUnits, costPart, note }], oldest first: what was traded
+ *   before the start point, counted instead of the rows of the opening statement; to, toUnits (convert, demerger)
+ *   and costPart (demerger, 0 to 1) say what came of it
  * purchases:  [{ owner, key, date, units, amount }], amount null while it is not known
  * usTrades:   [{ owner, key, date, units, price, amount }], in dollars
- * rates: { day: rupees for a dollar }; valuations: [{ owner, date, value }]
+ * rates: { day: rupees for a dollar }, tradeRates: the same for the days with US trades; valuations: [{ owner, date, value }]
  * mails: [{ owner, kind, sender, subject, text, state, reason, receivedAt }]
  * lastRefresh: { at, outcome, priced, failed: [{ security, symbol, source, error }] }
  */
 export function seedInvestments({
-  securities = [], statements = [], purchases = [], usTrades = [], rates = {}, valuations = [], mails = [],
+  securities = [], statements = [], purchases = [], usTrades = [], rates = {}, tradeRates = {}, history = [], valuations = [], mails = [],
   lastRefresh = null,
 }) {
   const now = new Date().toISOString();
@@ -131,10 +135,10 @@ export function seedInvestments({
       event_time: `${date}T10:00:00+05:30`, source, amount_paise: amount == null ? null : scaled(amount, 2),
       amount_source: amount == null ? '' : amountSource, created_at: now,
     });
-    for (const { key, name, symbol = '', currency = 'INR', yahoo = '', amfi = '', quotes = {} } of securities) {
-      insert('invest_securities', { key, name, symbol, currency, yahoo, amfi });
+    for (const { key, name, symbol = '', currency = 'INR', yahoo = '', nse = '', amfi = '', quotes = {} } of securities) {
+      insert('invest_securities', { key, name, symbol, currency, yahoo, nse, amfi });
       for (const [date, price] of Object.entries(quotes)) {
-        insert('invest_quotes', { security: key, date, price: scaled(price, 4), source: yahoo ? 'yahoo' : 'amfi' });
+        insert('invest_quotes', { security: key, date, price: scaled(price, 4), source: nse ? 'nse' : yahoo ? 'yahoo' : 'amfi' });
       }
     }
     for (const { owner, date, opening = false, rows = {}, differences = {} } of statements) {
@@ -148,12 +152,23 @@ export function seedInvestments({
         });
       }
     }
+    history.forEach(({ owner, type, key, date, units, price, to, toUnits, costPart, note = '' }, i) => {
+      const isTrade = type === 'buy' || type === 'sell';
+      insert('invest_history', {
+        owner, source: isTrade ? 'tradebook' : 'adjustment', kind: type, security: key, date,
+        units: units == null ? null : scaled(units, 6), price: isTrade ? scaled(price, 4) : null,
+        amount_paise: isTrade ? scaled(units * price, 2) : null, to_security: to ?? null,
+        to_units: toUnits == null ? null : scaled(toUnits, 6), cost_ppm: costPart == null ? null : scaled(costPart, 6),
+        exchange: isTrade ? 'NSE' : '', trade_id: isTrade ? String(i + 1) : '', note, created_at: now,
+      });
+    });
     for (const p of purchases) addEvent({ ...p, source: 'cdsl', amountSource: p.key.startsWith('INF') ? 'coin' : 'contract_note' });
     usTrades.forEach(({ owner, key, date, units, price, amount }, i) => insert('invest_us_trades', {
       owner, trade_date: date, line: i + 1, security: key, side: 'credit', settles: date, units: scaled(units, 6),
       price: scaled(price, 4), amount_cents: scaled(amount, 2), charges_cents: 0, created_at: now,
     }));
     for (const [date, rate] of Object.entries(rates)) insert('invest_rates', { date, usd_inr: scaled(rate, 4) });
+    for (const [date, rate] of Object.entries(tradeRates)) insert('invest_trade_rates', { date, usd_inr: scaled(rate, 4) });
     for (const { owner, date, value } of valuations) {
       insert('invest_valuations', { owner, date, value_paise: scaled(value, 2), cost_paise: 0, gain_paise: 0, unpriced: 0 });
     }

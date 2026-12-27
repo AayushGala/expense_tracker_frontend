@@ -6,19 +6,21 @@ import Dropdown from '../components/common/Dropdown';
 import EmptyState from '../components/common/EmptyState';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import Modal from '../components/common/Modal';
+import AllocationView from '../components/investments/AllocationView';
 import CategoryCards from '../components/investments/CategoryCards';
 import HoldingDetail from '../components/investments/HoldingDetail';
 import HoldingsGroup from '../components/investments/HoldingsGroup';
 import InvestmentsSummary from '../components/investments/InvestmentsSummary';
 import NeedsAttention from '../components/investments/NeedsAttention';
 import ValueChart from '../components/investments/ValueChart';
+import ViewTabs, { VIEWS } from '../components/investments/ViewTabs';
 import { useToast } from '../context/ToastContext';
 import { useApiResource } from '../hooks/useApiResource';
 import { useHideAmounts } from '../hooks/useHideAmounts';
 import { useReturnMode } from '../hooks/useReturnMode';
 import { formatWholeINR, MASKED_AMOUNT } from '../utils/formatters';
 import {
-  attention, commonPriceDate, GROUPS, holdingsOf, nextSort, performance, returnLabel, signedMoney, soldOf, valueHistory,
+  attention, commonPriceDate, GROUPS, holdingsOf, isContentFailure, nextSort, performance, returnLabel, signedMoney, soldOf, valueHistory,
 } from '../utils/investments';
 
 export default function InvestmentsPage() {
@@ -31,7 +33,9 @@ export default function InvestmentsPage() {
   const [opened, setOpened] = useState(null); // { owner, isin }
   const [params, setParams] = useSearchParams();
   const pickedOwner = params.get('owner') ?? '';
+  const view = VIEWS.some((v) => v.key === params.get('view')) ? params.get('view') : 'holdings';
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isAllocating, setIsAllocating] = useState(false);
 
   const { data, error } = useApiResource(() => api.getHoldings(), [version]);
   const { data: history } = useApiResource(() => api.getValuations(), [version]);
@@ -55,6 +59,9 @@ export default function InvestmentsPage() {
   const sold = useMemo(() => soldOf(sales?.owners ?? [], owner), [sales, owner]);
   const openHolding = opened && holdings.find((h) => h.owner === opened.owner && h.isin === opened.isin);
 
+  // Without holdings there is nothing to switch: the page says so.
+  const isAllocation = holders.length > 0 && view === 'allocation';
+  const isHoldings = holders.length > 0 && !isAllocation;
   const dollar = data?.usd_inr;
   const priceDate = commonPriceDate(holdings);
   const sourceless = new Set(found.symbols.map((s) => s.isin));
@@ -71,9 +78,11 @@ export default function InvestmentsPage() {
   async function refresh() {
     setIsRefreshing(true);
     try {
-      const { outcome } = await api.refreshPrices();
+      const { outcome, failed } = await api.refreshPrices();
+      const isContentOnly = failed.length > 0 && failed.every(isContentFailure);
       if (outcome === 'ok') toast.success('Prices refreshed');
       else if (outcome === 'failed') toast.error('No prices came. The last known ones stay.');
+      else if (isContentOnly) toast.info('Prices refreshed, but not everything came of what the funds hold');
       else toast.info('Prices refreshed, but not all of them came');
       reload();
     } catch (err) {
@@ -83,9 +92,39 @@ export default function InvestmentsPage() {
     }
   }
 
+  async function refreshAllocation() {
+    setIsAllocating(true);
+    try {
+      const { outcome, failed } = await api.refreshAllocation();
+      const reasons = [...new Set(failed.map((f) => f.error))].join('. ');
+      if (outcome === 'ok') toast.success('Allocation refreshed');
+      else if (outcome === 'failed') toast.error(`Nothing came, so what was known stays. ${reasons}.`);
+      else toast.info(`Allocation refreshed, but not all of it came. ${reasons}.`);
+      reload();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setIsAllocating(false);
+    }
+  }
+
+  // What is chosen stays in the address: { owner } and/or { view }, '' for the usual one.
+  function choose(choice) {
+    setParams((before) => {
+      const next = new URLSearchParams(before);
+      for (const [key, value] of Object.entries(choice)) {
+        if (value) next.set(key, value);
+        else next.delete(key);
+      }
+      return next;
+    }, { replace: true });
+  }
+
+  const problems = <NeedsAttention found={found} showOwner={people.size > 1} hidden={hidden} onChanged={reload} />;
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className={`flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${isAllocation && holders.length === 1 ? 'max-md:hidden' : ''}`}>
         <div className="hidden md:block">
           <h1 className="text-2xl font-bold text-gray-900">Investments</h1>
           <p className="text-sm text-gray-400 mt-1">What you hold in funds and stocks, and what it is worth.</p>
@@ -95,22 +134,26 @@ export default function InvestmentsPage() {
             {holders.length > 1 && (
               <Dropdown
                 value={owner}
-                onChange={(picked) => setParams(picked ? { owner: picked } : {}, { replace: true })}
+                onChange={(picked) => choose({ owner: picked })}
                 options={[{ value: '', label: 'Combined' }, ...holders.map((o) => ({ value: o.owner, label: o.owner }))]}
                 className="min-w-[130px]"
               />
             )}
-            <button
-              type="button"
-              onClick={refresh}
-              disabled={isRefreshing}
-              className="shrink-0 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition-colors"
-            >
-              {isRefreshing ? 'Refreshing…' : 'Refresh prices'}
-            </button>
+            {view === 'holdings' && (
+              <button
+                type="button"
+                onClick={refresh}
+                disabled={isRefreshing}
+                className="shrink-0 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition-colors"
+              >
+                {isRefreshing ? 'Refreshing…' : 'Refresh prices'}
+              </button>
+            )}
           </div>
         )}
       </div>
+
+      {holders.length > 0 && <ViewTabs view={view} onChange={(next) => choose({ view: next === 'holdings' ? '' : next })} />}
 
       {error && <Card className="px-5 py-4 text-sm text-rose-600">{error.message}</Card>}
       {!data && !error && <div className="py-16 flex justify-center"><LoadingSpinner size="h-8 w-8" /></div>}
@@ -125,7 +168,21 @@ export default function InvestmentsPage() {
         </Card>
       )}
 
-      {data && holders.length > 0 && (
+      {isAllocation && (
+        <AllocationView
+          owner={owner}
+          version={version}
+          isRefreshing={isAllocating}
+          onRefresh={refreshAllocation}
+          onChanged={reload}
+          attention={problems}
+          money={money}
+          hidden={hidden}
+          onToggleHidden={toggleHidden}
+        />
+      )}
+
+      {isHoldings && (
         <InvestmentsSummary
           total={total}
           mode={mode}
@@ -141,10 +198,10 @@ export default function InvestmentsPage() {
       )}
 
       {/* Also without holdings: the first statement may be what could not be read. */}
-      {data && <NeedsAttention found={found} showOwner={people.size > 1} hidden={hidden} onChanged={reload} />}
+      {data && !isAllocation && problems}
       {checksError && <Card className="px-5 py-4 text-sm text-rose-600">Could not check the investment mails: {checksError.message}</Card>}
 
-      {data && holders.length > 0 && (
+      {isHoldings && (
         <>
           <ValueChart points={points} money={money} hidden={hidden} />
           <CategoryCards
@@ -196,7 +253,7 @@ export default function InvestmentsPage() {
         </>
       )}
 
-      {sold.rows.length > 0 && (
+      {!isAllocation && sold.rows.length > 0 && (
         <Link
           to={{ pathname: '/investments/sold', search: owner && `?owner=${encodeURIComponent(owner)}` }}
           className="block rounded-xl py-2 text-center text-sm text-gray-500 transition-colors hover:text-gray-800"

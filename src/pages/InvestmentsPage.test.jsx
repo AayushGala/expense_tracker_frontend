@@ -35,12 +35,12 @@ const portfolio = (owner, holdings, start_date = '2026-10-31') => {
   return { owner, start_date, holdings, realised_gain: '0.00', unpriced: 0, ...all, groups: { funds: all, stocks: NOTHING, us: NOTHING } };
 };
 const checks = (values) => ({
-  differences: [], mails: [], no_price_source: [], last_refresh: null, ...values,
+  differences: [], mails: [], no_price_source: [], no_composition: [], last_refresh: null, ...values,
 });
 
-const show = (overrides, Page = InvestmentsPage) => {
+const show = (overrides, Page = InvestmentsPage, path = '/investments') => {
   mockApi = createMockApi(overrides);
-  render(<MemoryRouter><ToastProvider><Page /></ToastProvider></MemoryRouter>);
+  render(<MemoryRouter initialEntries={[path]}><ToastProvider><Page /></ToastProvider></MemoryRouter>);
 };
 const together = (owners) => portfolio('', owners.flatMap((o) => o.holdings));
 const holds = (...owners) => vi.fn().mockResolvedValue({ usd_inr: null, all: together(owners), owners });
@@ -235,6 +235,73 @@ describe('InvestmentsPage', () => {
     });
   });
 
+  describe('the allocation', () => {
+    const NAMES = ['large', 'mid', 'small', 'international', 'debt', 'cash', 'gold', 'silver', 'other', 'unclassified'];
+    const nothing = { count: 0, value: '0.00', percent: '0.00', top: [] };
+    const allocation = (values) => {
+      const all = {
+        value: '1200.00', unpriced: [], companies: nothing, sectors: { ...nothing, stocks_without_sector: '0.00' },
+        buckets: NAMES.map((bucket) => ({
+          bucket, value: values[bucket] ?? '0.00', holdings: values[bucket] ? [{ isin: FUND.isin, name: FUND.name, value: values[bucket] }] : [],
+        })),
+      };
+      return vi.fn().mockResolvedValue({ all, owners: [{ owner: 'Asha', ...all }], securities: [{ isin: FUND.isin, name: FUND.name, source: 'advisorkhoj', date: '2026-11-30' }] });
+    };
+    const path = '/investments?view=allocation';
+
+    it('is asked for only in its own view', async () => {
+      show({ getHoldings: holds(portfolio('Asha', [KNOWN])), getAllocation: allocation({ large: '900.00', debt: '300.00' }) });
+      await screen.findByRole('region', { name: 'Total' });
+      expect(mockApi.getAllocation).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('tab', { name: 'Allocation' }));
+      const summary = await screen.findByRole('region', { name: 'Allocation' });
+      expect(summary).toHaveTextContent('Indian equityLarge75.0%₹900');
+      expect(summary).toHaveTextContent('Fund portfolios of 30 Nov 2026');
+      expect(screen.queryByRole('region', { name: 'Total' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Refresh prices' })).not.toBeInTheDocument();
+    });
+
+    it('asks to be refreshed when nothing is known, and says what did not come', async () => {
+      let answer;
+      show({
+        getHoldings: holds(portfolio('Asha', [KNOWN])), getAllocation: allocation({ unclassified: '1200.00' }),
+        refreshAllocation: vi.fn(() => new Promise((resolve) => { answer = resolve; })),
+      }, InvestmentsPage, path);
+      expect(await screen.findByText('It is not known yet what your holdings are made of')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Refresh allocation' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Refreshing…' }));
+      expect(mockApi.refreshAllocation).toHaveBeenCalledTimes(1);
+      answer({ outcome: 'failed', read: 0, failed: [{ security: FUND.isin, symbol: '', source: 'advisorkhoj', error: 'Advisorkhoj did not answer' }] });
+      expect(await screen.findByText('Nothing came, so what was known stays. Advisorkhoj did not answer.')).toBeInTheDocument();
+      await waitFor(() => expect(mockApi.getAllocation).toHaveBeenCalledTimes(2));
+    });
+
+    it('takes back what was entered by hand', async () => {
+      const getAllocation = allocation({ large: '1200.00' });
+      const given = await getAllocation();
+      getAllocation.mockResolvedValue({ ...given, securities: [{ ...given.securities[0], source: 'manual', date: null }] });
+      show({ getHoldings: holds(portfolio('Asha', [KNOWN])), getAllocation }, InvestmentsPage, path);
+      await userEvent.click(await screen.findByRole('button', { name: 'Take back what was entered for Sample Fund' }));
+      expect(mockApi.updateSecurity).toHaveBeenCalledWith(FUND.isin, { composition: {} });
+    });
+
+    it('lets a fund that is not found get another name, and only a fund', async () => {
+      show({
+        getHoldings: holds(portfolio('Asha', [KNOWN])),
+        getInvestmentChecks: vi.fn().mockResolvedValue(checks({ no_composition: [
+          { isin: FUND.isin, name: 'Sample Fund', symbol: '', reason: 'Advisorkhoj has no page for this fund' },
+          { isin: STOCK.isin, name: 'Sample Stock', symbol: '', reason: 'It is not in the list' },
+        ] })),
+      });
+      expect(await screen.findByText('Advisorkhoj has no page for this fund')).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /^Enter what it is made of/ })).toHaveLength(2);
+      await userEvent.click(screen.getByRole('button', { name: /^Enter its Advisorkhoj name/ }));
+      await userEvent.type(screen.getByLabelText('Advisorkhoj name of Sample Fund'), ' Sample-Fund ');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(mockApi.updateSecurity).toHaveBeenCalledWith(FUND.isin, { advisorkhoj_name: 'Sample-Fund' });
+    });
+  });
+
   it('refreshes the prices, and says when not all came', async () => {
     show({
       getHoldings: holds(portfolio('Asha', [FUND])),
@@ -243,5 +310,14 @@ describe('InvestmentsPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Refresh prices' }));
     expect(await screen.findByText('Prices refreshed, but not all of them came')).toBeInTheDocument();
     expect(mockApi.getHoldings).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not call the prices incomplete when only the contents of a fund did not come', async () => {
+    show({
+      getHoldings: holds(portfolio('Asha', [FUND])),
+      refreshPrices: vi.fn().mockResolvedValue({ outcome: 'partial', priced: 1, failed: [{ security: FUND.isin, symbol: '', source: 'advisorkhoj', error: 'x' }] }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Refresh prices' }));
+    expect(await screen.findByText('Prices refreshed, but not everything came of what the funds hold')).toBeInTheDocument();
   });
 });

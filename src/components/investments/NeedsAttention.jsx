@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import api from '../../api/client';
 import Card from '../common/Card';
+import CompositionFix from './CompositionFix';
 import { useToast } from '../../context/ToastContext';
 import { errorClass, inputClass } from '../../utils/formStyles';
 import { formatUnits, mailKind, priceDay } from '../../utils/investments';
@@ -10,7 +11,7 @@ import { readMailAgain } from '../../utils/readMailAgain';
 /** What `attention` found, and what a person can do about it. */
 export default function NeedsAttention({ found, showOwner, hidden, onChanged }) {
   if (found.isEmpty) return null;
-  const { differences, mails, symbols, failures } = found;
+  const { differences, mails, symbols, failures, compositions, contentFailures } = found;
   const units = (n) => (hidden ? '••••' : formatUnits(n));
   const whose = (owner) => (showOwner && owner ? `${owner} · ` : '');
 
@@ -25,6 +26,11 @@ export default function NeedsAttention({ found, showOwner, hidden, onChanged }) 
           {symbols.length > 0 && (
             <Part title="No price found" text="Enter its symbol, and its price is asked with it: for a gold bond the one at the National Stock Exchange (NSE), for everything else the one at Yahoo Finance. Some securities have no price anywhere.">
               {symbols.map((s) => <SymbolForm key={`${s.isin}:${s.tried}`} security={s} onSaved={onChanged} />)}
+            </Part>
+          )}
+          {compositions.length > 0 && (
+            <Part title="Not known what it is made of" text="It counts as unclassified in the allocation.">
+              {compositions.map((s) => <CompositionFix key={s.isin} security={s} onSaved={onChanged} />)}
             </Part>
           )}
           {differences.length > 0 && (
@@ -50,9 +56,12 @@ export default function NeedsAttention({ found, showOwner, hidden, onChanged }) 
           )}
           {failures.length > 0 && (
             <Part title="The last price refresh did not get everything" text="The last known prices stay until the next one.">
-              {failures.map(({ error, names }) => (
-                <p key={error} className="break-words text-xs text-gray-500">{[error, names.join(', ')].filter(Boolean).join(': ')}</p>
-              ))}
+              <Failures failures={failures} />
+            </Part>
+          )}
+          {contentFailures.length > 0 && (
+            <Part title="The last refresh of the allocation did not get everything" text="What was known of the funds and stocks before stays until the next one.">
+              <Failures failures={contentFailures} />
             </Part>
           )}
         </div>
@@ -70,6 +79,10 @@ function Part({ title, text, children }) {
     </div>
   );
 }
+
+const Failures = ({ failures }) => failures.map(({ error, names }) => (
+  <p key={error} className="break-words text-xs text-gray-500">{[error, names.join(', ')].filter(Boolean).join(': ')}</p>
+));
 
 function Line({ title, children }) {
   return (

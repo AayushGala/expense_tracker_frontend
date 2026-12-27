@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import Card from '../components/common/Card';
 import Dropdown from '../components/common/Dropdown';
 import EmptyState from '../components/common/EmptyState';
 import LoadingSpinner from '../components/common/LoadingSpinner';
+import Modal from '../components/common/Modal';
+import CategoryCards from '../components/investments/CategoryCards';
+import HoldingDetail from '../components/investments/HoldingDetail';
 import HoldingsGroup from '../components/investments/HoldingsGroup';
 import InvestmentsSummary from '../components/investments/InvestmentsSummary';
 import NeedsAttention from '../components/investments/NeedsAttention';
@@ -11,9 +15,10 @@ import ValueChart from '../components/investments/ValueChart';
 import { useToast } from '../context/ToastContext';
 import { useApiResource } from '../hooks/useApiResource';
 import { useHideAmounts } from '../hooks/useHideAmounts';
+import { useReturnMode } from '../hooks/useReturnMode';
 import { formatWholeINR, MASKED_AMOUNT } from '../utils/formatters';
 import {
-  attention, commonPriceDate, holdingGroups, holdingsOf, investmentTotals, valueHistory,
+  attention, commonPriceDate, GROUPS, holdingsOf, nextSort, performance, returnLabel, signedMoney, soldOf, valueHistory,
 } from '../utils/investments';
 
 export default function InvestmentsPage() {
@@ -21,27 +26,39 @@ export default function InvestmentsPage() {
   const [hidden, toggleHidden] = useHideAmounts();
   const money = (v) => (hidden ? MASKED_AMOUNT : formatWholeINR(v));
   const [version, setVersion] = useState(0);
-  const [pickedOwner, setPickedOwner] = useState('');
+  const [mode, setMode] = useReturnMode();
+  const [sort, setSort] = useState({ key: 'value', isAscending: false });
+  const [opened, setOpened] = useState(null); // { owner, isin }
+  const [params, setParams] = useSearchParams();
+  const pickedOwner = params.get('owner') ?? '';
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const { data, error } = useApiResource(() => api.getHoldings(), [version]);
   const { data: history } = useApiResource(() => api.getValuations(), [version]);
+  const { data: sales } = useApiResource(() => api.getSoldHoldings(), [version]);
   const { data: checks, error: checksError } = useApiResource(() => api.getInvestmentChecks(), [version]);
 
   const holders = useMemo(() => (data?.owners ?? []).filter((o) => o.holdings.length > 0), [data]);
   // Someone who was picked and has sold everything is no choice any more.
   const owner = holders.length > 1 && holders.some((o) => o.owner === pickedOwner) ? pickedOwner : '';
-  const everything = useMemo(() => holdingsOf(holders), [holders]);
-  const holdings = useMemo(() => holdingsOf(holders, owner), [holders, owner]);
-  const found = useMemo(() => attention(checks, everything), [checks, everything]);
+  const shown = useMemo(() => holders.filter((o) => !owner || o.owner === owner), [holders, owner]);
+  const holdings = useMemo(() => holdingsOf(shown), [shown]);
+  const total = useMemo(() => performance(shown), [shown]);
+  const groups = useMemo(
+    () => GROUPS.map((group) => ({ ...group, total: performance(shown, group) })).filter((group) => group.total),
+    [shown],
+  );
+  const found = useMemo(() => attention(checks, holdingsOf(holders)), [checks, holders]);
   const points = useMemo(() => valueHistory(history?.owners ?? [], owner), [history, owner]);
+  const sold = useMemo(() => soldOf(sales?.owners ?? [], owner), [sales, owner]);
+  const openHolding = opened && holdings.find((h) => h.owner === opened.owner && h.isin === opened.isin);
 
   const dollar = data?.usd_inr;
   const priceDate = commonPriceDate(holdings);
   const sourceless = new Set(found.symbols.map((s) => s.isin));
   // US stocks are in no statement, so they do not wait for one.
-  const incomplete = holders
-    .filter((o) => (!owner || o.owner === owner) && !o.start_date && o.holdings.some((h) => h.currency !== 'USD'))
+  const waiting = shown
+    .filter((o) => !o.start_date && o.holdings.some((h) => h.currency !== 'USD'))
     .map((o) => o.owner);
   // A mail can be of someone who has no holdings yet.
   const people = new Set([...holders, ...found.mails, ...found.differences].map((x) => x.owner));
@@ -76,7 +93,7 @@ export default function InvestmentsPage() {
             {holders.length > 1 && (
               <Dropdown
                 value={owner}
-                onChange={setPickedOwner}
+                onChange={(picked) => setParams(picked ? { owner: picked } : {}, { replace: true })}
                 options={[{ value: '', label: 'All' }, ...holders.map((o) => ({ value: o.owner, label: o.owner }))]}
                 className="min-w-[130px]"
               />
@@ -99,8 +116,8 @@ export default function InvestmentsPage() {
       {data && holders.length === 0 && (
         <Card>
           <EmptyState
-            message="No holdings yet"
-            description="They appear here when the first monthly statement mail arrives."
+            message={sold.rows.length > 0 ? 'Nothing is held now' : 'No holdings yet'}
+            description={sold.rows.length > 0 ? undefined : 'They appear here when the first monthly statement mail arrives.'}
             className="!py-10"
           />
         </Card>
@@ -108,11 +125,13 @@ export default function InvestmentsPage() {
 
       {data && holders.length > 0 && (
         <InvestmentsSummary
-          totals={investmentTotals(holdings, dollar?.rate)}
+          total={total}
+          mode={mode}
+          onModeChange={setMode}
           priceDate={priceDate}
           isStale={holdings.some((h) => h.price_date === priceDate && h.price_stale)}
           refresh={checks?.last_refresh}
-          incomplete={incomplete}
+          waiting={waiting}
           money={money}
           hidden={hidden}
           onToggleHidden={toggleHidden}
@@ -126,20 +145,67 @@ export default function InvestmentsPage() {
       {data && holders.length > 0 && (
         <>
           <ValueChart points={points} money={money} hidden={hidden} />
-          {holdingGroups(holdings).map((group) => (
-            <HoldingsGroup
-              key={group.key}
-              group={group}
-              dollar={dollar}
-              priceDate={priceDate}
-              sourceless={sourceless}
-              showOwner={isMixed}
-              money={money}
-              hidden={hidden}
-            />
-          ))}
+          <CategoryCards
+            groups={groups}
+            value={total.value}
+            mode={mode}
+            money={money}
+            hidden={hidden}
+            onOpen={(key) => document.getElementById(`holdings-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          />
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-bold text-gray-900">Holdings</h2>
+              {/* The table has it in its column titles. */}
+              <div role="group" aria-label="Sort by" className="flex items-center gap-1 lg:hidden">
+                <span className="mr-1 text-xs text-gray-400">Sort by</span>
+                {[['value', 'Value'], ['gain', 'Gain'], ['return', returnLabel(mode)]].map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={sort.key === key}
+                    onClick={() => setSort(nextSort(sort, key))}
+                    className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
+                      sort.key === key ? 'bg-white text-gray-900 shadow-sm ring-1 ring-gray-200' : 'text-gray-500 hover:text-gray-700'
+                    }`}
+                  >
+                    {label}{sort.key === key && (sort.isAscending ? ' ↑' : ' ↓')}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {groups.map((group) => (
+              <HoldingsGroup
+                key={group.key}
+                group={group}
+                dollar={dollar}
+                sort={sort}
+                onSort={(key) => setSort(nextSort(sort, key))}
+                onOpen={({ owner: whose, isin }) => setOpened({ owner: whose, isin })}
+                mode={mode}
+                priceDate={priceDate}
+                sourceless={sourceless}
+                showOwner={isMixed}
+                money={money}
+                hidden={hidden}
+              />
+            ))}
+          </div>
         </>
       )}
+
+      {sold.rows.length > 0 && (
+        <Link
+          to={{ pathname: '/investments/sold', search: owner && `?owner=${encodeURIComponent(owner)}` }}
+          className="block rounded-xl py-2 text-center text-sm text-gray-500 transition-colors hover:text-gray-800"
+        >
+          Sold holdings · realised gain {hidden ? money(sold.realisedGain) : signedMoney(sold.realisedGain, money)} <span aria-hidden="true">→</span>
+        </Link>
+      )}
+
+      <Modal isOpen={Boolean(openHolding)} onClose={() => setOpened(null)} title={openHolding?.name || openHolding?.isin}>
+        {openHolding && <HoldingDetail holding={openHolding} sourceless={sourceless} money={money} hidden={hidden} />}
+      </Modal>
     </div>
   );
 }

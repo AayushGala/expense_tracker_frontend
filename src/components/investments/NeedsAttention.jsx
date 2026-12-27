@@ -23,7 +23,7 @@ export default function NeedsAttention({ found, showOwner, hidden, onChanged }) 
         </h2>
         <div className="divide-y divide-gray-100">
           {symbols.length > 0 && (
-            <Part title="No price found" text="Enter the symbol that Yahoo Finance has for it, and its price is asked there. Some securities, like gold bonds, have no price anywhere.">
+            <Part title="No price found" text="Enter its symbol, and its price is asked with it: for a gold bond the one at the National Stock Exchange (NSE), for everything else the one at Yahoo Finance. Some securities have no price anywhere.">
               {symbols.map((s) => <SymbolForm key={`${s.isin}:${s.tried}`} security={s} onSaved={onChanged} />)}
             </Part>
           )}
@@ -110,12 +110,18 @@ function TryAgain({ mail, onDone }) {
   );
 }
 
+const SOURCES = {
+  yahoo: { field: 'yahoo_symbol', label: 'Yahoo symbol', example: 'ICICIBANK.NS' },
+  nse: { field: 'nse_symbol', label: 'NSE symbol', example: 'SGBDE31III' },
+};
+
 function SymbolForm({ security, onSaved }) {
   const toast = useToast();
   const [symbol, setSymbol] = useState(security.tried);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
   const name = security.name || security.isin;
+  const { field, label, example } = SOURCES[security.source];
   const helpId = `symbol-help-${security.isin}`;
 
   async function save(changes, message) {
@@ -134,7 +140,7 @@ function SymbolForm({ security, onSaved }) {
 
   function handleSubmit(e) {
     e.preventDefault();
-    save({ yahoo_symbol: symbol.trim().toUpperCase() }, 'Symbol saved. Press “Refresh prices” to get the price now.');
+    save({ [field]: symbol.trim().toUpperCase() }, 'Symbol saved. Press “Refresh prices” to get the price now.');
   }
 
   return (
@@ -145,7 +151,7 @@ function SymbolForm({ security, onSaved }) {
           type="text"
           value={symbol}
           onChange={(e) => setSymbol(e.target.value)}
-          aria-label={`Yahoo symbol of ${name}`}
+          aria-label={`${label} of ${name}`}
           aria-describedby={helpId}
           autoCapitalize="characters"
           autoComplete="off"
@@ -161,7 +167,7 @@ function SymbolForm({ security, onSaved }) {
         </button>
       </div>
       <p id={helpId} className="mt-1 text-xs text-gray-400">
-        {security.tried ? `Nothing came for ${security.tried}. ${security.error}. ` : ''}e.g. ICICIBANK.NS
+        {security.tried ? `Nothing came for ${security.tried}. ${security.error}. ` : ''}{label}, e.g. {example}
       </p>
       {error && <p className={errorClass}>{error}</p>}
       <button

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { createMockApi } from '../test/helpers';
 
 let mockApi;
@@ -10,46 +11,119 @@ vi.mock('../api/client', () => ({
 
 import { ToastProvider } from '../context/ToastContext';
 import InvestmentsPage from './InvestmentsPage';
+import SoldHoldingsPage from './SoldHoldingsPage';
 
 const FUND = {
   isin: 'INF000X01AA3', name: 'Sample Fund', symbol: '', kind: 'fund', currency: 'INR', units: '100', cost: null, average_price: null,
   cost_pending_units: '100', cost_pending: true, yahoo_symbol: '', price: '12.00', price_date: '2026-12-24', price_stale: true,
-  no_price_expected: false,   value: '1200.00', gain: null,
+  no_price_expected: false, value: '1200.00', gain: null,
+  invested: null, first_bought: null, xirr: null, absolute_return: null, realised_gain: null, nse_symbol: '',
+  value_in_currency: '1200.00', gain_in_currency: null,
 };
 const STOCK = { ...FUND, isin: 'INE000X01011', name: 'Sample Stock', kind: 'stock', price: null, price_date: null, price_stale: false, value: null };
-const portfolio = (owner, holdings, start_date = '2026-10-31') => ({ owner, start_date, holdings });
+const KNOWN = {
+  ...FUND, cost: '1000.00', average_price: '10.00', cost_pending_units: '0', cost_pending: false, invested: '1000.00', gain: '200.00',
+  first_bought: '2025-06-02', xirr: '14.20', absolute_return: '20.00', price_stale: false,
+};
+const NOTHING = { invested: '0.00', value: '0.00', gain: '0.00', xirr: null, absolute_return: null, incomplete: false };
+const portfolio = (owner, holdings, start_date = '2026-10-31') => {
+  const add = (key) => holdings.reduce((n, h) => n + Number(h[key] ?? 0), 0).toFixed(2);
+  const all = {
+    invested: add('invested'), value: add('value'), gain: add('gain'), xirr: holdings[0]?.xirr ?? null,
+    absolute_return: holdings[0]?.absolute_return ?? null, incomplete: holdings.some((h) => h.xirr == null),
+  };
+  return { owner, start_date, holdings, realised_gain: '0.00', unpriced: 0, ...all, groups: { funds: all, stocks: NOTHING, us: NOTHING } };
+};
 const checks = (values) => ({
   differences: [], mails: [], no_price_source: [], last_refresh: null, ...values,
 });
 
-const show = (overrides) => {
+const show = (overrides, Page = InvestmentsPage) => {
   mockApi = createMockApi(overrides);
-  render(<ToastProvider><InvestmentsPage /></ToastProvider>);
+  render(<MemoryRouter><ToastProvider><Page /></ToastProvider></MemoryRouter>);
 };
 const holds = (...owners) => vi.fn().mockResolvedValue({ usd_inr: null, owners });
 
 describe('InvestmentsPage', () => {
-  beforeEach(() => { mockApi = createMockApi(); });
+  beforeEach(() => { mockApi = createMockApi(); localStorage.clear(); });
 
   it('says so when no cost is known, and that the prices are old', async () => {
     show({ getHoldings: holds(portfolio('Asha', [FUND])) });
     const total = await screen.findByRole('region', { name: 'Total' });
     expect(total).toHaveTextContent('₹1,200');
     expect(total).toHaveTextContent('more than 4 days old');
-    expect(total).toHaveTextContent('What was paid for these holdings is not known yet');
+    expect(total).toHaveTextContent('It is not known yet what all units of 1 holding cost');
+    expect(within(total).getByRole('button', { name: 'Not known: What was paid is not known yet' })).toBeInTheDocument();
     expect(screen.getByRole('listitem')).toHaveTextContent('Cost not known yet');
     // One owner: nothing to choose, no name in the row.
     expect(screen.queryByRole('button', { name: 'All' })).not.toBeInTheDocument();
     expect(screen.getByRole('listitem')).not.toHaveTextContent('Asha');
   });
 
-  it('has the symbol beside the name, once', async () => {
+  it('has the symbol under the name, once', async () => {
     show({ getHoldings: holds(portfolio('Asha', [
-      { ...STOCK, name: 'Sample Stock Limited', symbol: 'SAMPLE' }, { ...STOCK, isin: 'INE000Y01010', name: 'TEA', symbol: 'TEA' }, FUND,
+      { ...STOCK, name: 'Sample Stock Limited', symbol: 'SAMPLE' }, { ...STOCK, isin: 'INE000Y01010', name: 'TEA', symbol: 'TEA' },
     ])) });
-    const rows = await screen.findAllByRole('listitem');
-    expect(rows[1]).toHaveTextContent('Sample Stock LimitedSAMPLE · 100 units');
-    expect(rows[2]).toHaveTextContent('TEA100 units');
+    const rows = within(await screen.findByRole('table')).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('Sample Stock LimitedSAMPLE100');
+    expect(rows[2]).toHaveTextContent('TEA100');
+  });
+
+  it('says every percentage as XIRR, and as absolute when that is chosen, also the next time', async () => {
+    show({ getHoldings: holds(portfolio('Asha', [KNOWN])) });
+    const total = await screen.findByRole('region', { name: 'Total' });
+    expect(screen.getAllByText('+14.2%')).toHaveLength(4); // summary, card, table and list
+    await userEvent.click(within(total).getByRole('button', { name: 'Absolute' }));
+    expect(screen.queryByText('+14.2%')).not.toBeInTheDocument();
+    expect(screen.getAllByText('+20.0%')).toHaveLength(4);
+    expect(localStorage.getItem('investmentReturn')).toBe('absolute');
+  });
+
+  it('has the XIRR of each person when everyone is shown', async () => {
+    show({ getHoldings: holds(portfolio('Asha', [KNOWN]), portfolio('Ravi', [{ ...KNOWN, xirr: '-3.00' }])) });
+    const total = await screen.findByRole('region', { name: 'Total' });
+    expect(total).toHaveTextContent('Asha+14.2%Ravi−3.0%');
+    await userEvent.click(within(total).getByRole('button', { name: 'Absolute' }));
+    expect(total).toHaveTextContent('Absolute return+20.0%');
+  });
+
+  it('opens a holding with the trades of its owner, some at first', async () => {
+    const trade = (n, owner = 'Asha') => ({
+      owner, date: '2025-06-02', type: 'buy', isin: FUND.isin, name: FUND.name, units: '1', currency: 'INR', price: '10.00', amount: `${n}.00`,
+      amount_inr: `${n}.00`, realised_gain: null, to_isin: null, source: 'tradebook', note: '',
+    });
+    const pages = [[trade(999, 'Ravi'), ...Array.from({ length: 9 }, (_, i) => trade(100 + i))], [trade(201), trade(202)]];
+    show({
+      getHoldings: holds(portfolio('Asha', [KNOWN])),
+      getSecurityTrades: vi.fn((isin, page) => Promise.resolve({ count: 12, page, pages: 2, results: pages[page - 1] })),
+    });
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Sample Fund' }))[0]);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('XIRR, a year+14.2%');
+    expect(dialog).toHaveTextContent('Absolute return+20.0%');
+    expect(await within(dialog).findAllByRole('listitem')).toHaveLength(10);
+    expect(dialog).not.toHaveTextContent('₹999');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Show more (1)' }));
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(11);
+  });
+
+  it('has what was sold on its own page only', async () => {
+    const getSoldHoldings = vi.fn().mockResolvedValue({ owners: [{
+      owner: 'Asha', invested: '1000.00', proceeds: '1100.00', realised_gain: '100.00', incomplete: true, sold: [
+        { isin: 'A', name: 'Sold Tea', symbol: '', kind: 'stock', first_bought: '2023-01-02', last_sold: '2024-01-02', units_bought: '10', invested: '1000.00', proceeds: '1100.00', realised_gain: '100.00', xirr: '10.00' },
+        { isin: 'B', name: 'Sold Steel', symbol: '', kind: 'stock', first_bought: null, last_sold: '2023-01-02', units_bought: '10', invested: null, proceeds: null, realised_gain: null, xirr: null },
+      ],
+    }] });
+    show({ getHoldings: holds(portfolio('Asha', [KNOWN])), getSoldHoldings });
+    expect(await screen.findByRole('link', { name: /^Sold holdings · realised gain \+₹100/ })).toHaveAttribute('href', '/investments/sold');
+    expect(screen.queryByText('Sold Tea')).not.toBeInTheDocument();
+    cleanup();
+
+    show({ getSoldHoldings }, SoldHoldingsPage);
+    expect(await screen.findByRole('region', { name: 'Total' })).toHaveTextContent('Without 1 holding of which');
+    const rows = within(screen.getByRole('table')).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('Sold Tea2 Jan 2023 – 2 Jan 2024₹1,000₹1,100+₹100+10.0%');
+    expect(rows[2]).toHaveTextContent('Sold SteelNot known – 2 Jan 2023––––');
   });
 
   it('draws no chart for a single day', async () => {
@@ -90,6 +164,16 @@ describe('InvestmentsPage', () => {
     expect(mockApi.updateSecurity).toHaveBeenCalledWith(STOCK.isin, { yahoo_symbol: 'SAMPLE.NS' });
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Needs attention' })).not.toBeInTheDocument());
     expect(mockApi.getHoldings).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks for the NSE symbol of a bond', async () => {
+    show({
+      getHoldings: holds(portfolio('Asha', [{ ...STOCK, kind: 'bond', name: 'Gold Bond' }])),
+      getInvestmentChecks: vi.fn().mockResolvedValue(checks({ no_price_source: [{ isin: STOCK.isin, name: 'Gold Bond' }] })),
+    });
+    await userEvent.type(await screen.findByLabelText('NSE symbol of Gold Bond'), 'sgbde31iii');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(mockApi.updateSecurity).toHaveBeenCalledWith(STOCK.isin, { nse_symbol: 'SGBDE31III' });
   });
 
   it('does not ask again for a price that nobody has', async () => {

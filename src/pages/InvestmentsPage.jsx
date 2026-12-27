@@ -43,10 +43,12 @@ export default function InvestmentsPage() {
   const owner = holders.length > 1 && holders.some((o) => o.owner === pickedOwner) ? pickedOwner : '';
   const shown = useMemo(() => holders.filter((o) => !owner || o.owner === owner), [holders, owner]);
   const holdings = useMemo(() => holdingsOf(shown), [shown]);
-  const total = useMemo(() => performance(shown), [shown]);
+  // Of one person their own figures; of the household those the server has for all.
+  const whole = shown.length === 1 ? shown[0] : data?.all;
+  const total = useMemo(() => performance(whole, holdings), [whole, holdings]);
   const groups = useMemo(
-    () => GROUPS.map((group) => ({ ...group, total: performance(shown, group) })).filter((group) => group.total),
-    [shown],
+    () => GROUPS.map((group) => ({ ...group, total: performance(whole, holdings, group) })).filter((group) => group.total),
+    [whole, holdings],
   );
   const found = useMemo(() => attention(checks, holdingsOf(holders)), [checks, holders]);
   const points = useMemo(() => valueHistory(history?.owners ?? [], owner), [history, owner]);
@@ -94,7 +96,7 @@ export default function InvestmentsPage() {
               <Dropdown
                 value={owner}
                 onChange={(picked) => setParams(picked ? { owner: picked } : {}, { replace: true })}
-                options={[{ value: '', label: 'All' }, ...holders.map((o) => ({ value: o.owner, label: o.owner }))]}
+                options={[{ value: '', label: 'Combined' }, ...holders.map((o) => ({ value: o.owner, label: o.owner }))]}
                 className="min-w-[130px]"
               />
             )}

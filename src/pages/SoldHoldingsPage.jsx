@@ -55,7 +55,7 @@ export default function SoldHoldingsPage() {
           <Dropdown
             value={owner}
             onChange={(next) => setParams(next ? { owner: next } : {}, { replace: true })}
-            options={[{ value: '', label: 'All' }, ...sellers.map((o) => ({ value: o.owner, label: o.owner }))]}
+            options={[{ value: '', label: 'Combined' }, ...sellers.map((o) => ({ value: o.owner, label: o.owner }))]}
             className="min-w-[130px]"
           />
         )}

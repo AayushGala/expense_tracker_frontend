@@ -42,7 +42,8 @@ const show = (overrides, Page = InvestmentsPage) => {
   mockApi = createMockApi(overrides);
   render(<MemoryRouter><ToastProvider><Page /></ToastProvider></MemoryRouter>);
 };
-const holds = (...owners) => vi.fn().mockResolvedValue({ usd_inr: null, owners });
+const together = (owners) => portfolio('', owners.flatMap((o) => o.holdings));
+const holds = (...owners) => vi.fn().mockResolvedValue({ usd_inr: null, all: together(owners), owners });
 
 describe('InvestmentsPage', () => {
   beforeEach(() => { mockApi = createMockApi(); localStorage.clear(); });
@@ -56,7 +57,7 @@ describe('InvestmentsPage', () => {
     expect(within(total).getByRole('button', { name: 'Not known: What was paid is not known yet' })).toBeInTheDocument();
     expect(screen.getByRole('listitem')).toHaveTextContent('Cost not known yet');
     // One owner: nothing to choose, no name in the row.
-    expect(screen.queryByRole('button', { name: 'All' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Combined' })).not.toBeInTheDocument();
     expect(screen.getByRole('listitem')).not.toHaveTextContent('Asha');
   });
 
@@ -79,10 +80,17 @@ describe('InvestmentsPage', () => {
     expect(localStorage.getItem('investmentReturn')).toBe('absolute');
   });
 
-  it('has the XIRR of each person when everyone is shown', async () => {
-    show({ getHoldings: holds(portfolio('Asha', [KNOWN]), portfolio('Ravi', [{ ...KNOWN, xirr: '-3.00' }])) });
+  it('has the return of the household when everyone is shown', async () => {
+    const owners = [portfolio('Asha', [KNOWN]), portfolio('Ravi', [{ ...KNOWN, xirr: '-3.00' }])];
+    const all = together(owners);
+    show({ getHoldings: vi.fn().mockResolvedValue({
+      usd_inr: null, owners, all: { ...all, xirr: '6.70', groups: { ...all.groups, funds: { ...all.groups.funds, xirr: '6.70' } } },
+    }) });
     const total = await screen.findByRole('region', { name: 'Total' });
-    expect(total).toHaveTextContent('Asha+14.2%Ravi−3.0%');
+    expect(screen.getByRole('button', { name: 'Combined' })).toBeInTheDocument();
+    expect(total).toHaveTextContent('₹2,400');
+    expect(total).toHaveTextContent('XIRR, a year+6.7%');
+    expect(screen.getByRole('region', { name: 'Categories' })).toHaveTextContent('XIRR+6.7%');
     await userEvent.click(within(total).getByRole('button', { name: 'Absolute' }));
     expect(total).toHaveTextContent('Absolute return+20.0%');
   });

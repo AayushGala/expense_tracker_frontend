@@ -39,33 +39,30 @@ const RAVI = {
 const [funds, stocks, us] = GROUPS;
 
 describe('performance', () => {
-  const plain = (p) => ({ ...p, rows: p.rows.length, value: p.value?.toString(), invested: p.invested?.toString(), gain: p.gain?.toString() });
+  const ofAsha = (group) => performance(ASHA, ASHA.holdings, group);
 
-  it('of one person is what the server says', () => {
-    expect(plain(performance([ASHA]))).toEqual({
-      rows: 2, value: '11100', invested: '10000', gain: '1100', absolute_return: '11.00', xirr: '12.30', xirrs: [],
+  it('is what the server says of all and of each group', () => {
+    expect(ofAsha()).toEqual({
+      rows: ASHA.holdings, value: '11100.00', invested: '10000.00', gain: '1100.00', absolute_return: '11.00', xirr: '12.30',
       incomplete: false, unpriced: 0, costUnknown: 0,
     });
-    expect(plain(performance([ASHA], us))).toMatchObject({ rows: 1, value: '9900', xirr: '9.90' });
-    expect(performance([ASHA], stocks)).toBeNull();
-    expect(performance([])).toBeNull();
+    expect(ofAsha(us)).toMatchObject({ rows: [US], value: '9900.00', xirr: '9.90' });
+    expect(ofAsha(stocks)).toBeNull();
+    expect(performance(undefined, [])).toBeNull();
   });
 
-  it('of several adds the money up, but not the XIRRs', () => {
-    expect(plain(performance([ASHA, RAVI], funds))).toMatchObject({
-      rows: 2, value: '3600', invested: '4000', gain: '-400', absolute_return: -10, xirr: null,
-      xirrs: [{ owner: 'Asha', xirr: '19.90' }, { owner: 'Ravi', xirr: '-20.00' }],
-    });
-    // Only one of them has US stocks, so theirs is that of all.
-    expect(performance([ASHA, RAVI], us)).toMatchObject({ xirr: '9.90', xirrs: [] });
+  it('takes the figures of the household, not a sum of its people', () => {
+    const all = { ...figures({ value: '13500.00', xirr: '4.40' }), groups: { ...ASHA.groups, funds: figures({ xirr: '-8.10' }) } };
+    const everything = holdingsOf([ASHA, RAVI]);
+    expect(performance(all, everything)).toMatchObject({ value: '13500.00', xirr: '4.40' });
+    expect(performance(all, everything, funds)).toMatchObject({ xirr: '-8.10' });
+    expect(performance(all, everything, funds).rows).toHaveLength(2);
   });
 
-  it('counts the absolute return on what has a gain only, and says what is missing', () => {
-    const both = performance([ASHA, { ...RAVI, invested: '5000.00', holdings: [...RAVI.holdings, holding({ ...NO_PRICE, invested: '2000.00' })] }]);
-    expect(both.absolute_return).toBeCloseTo(500 / 130, 5);
-    expect(both).toMatchObject({ unpriced: 1, costUnknown: 0 });
-    const none = performance([{ ...RAVI, ...figures(), holdings: [holding({ ...NO_COST, value: null })] }]);
-    expect(none).toMatchObject({ value: null, invested: null, gain: null, unpriced: 1, costUnknown: 1 });
+  it('says what is missing, and null for an amount that nothing is known of', () => {
+    expect(performance(ASHA, [...ASHA.holdings, holding({ ...NO_PRICE })])).toMatchObject({ value: '11100.00', unpriced: 1, costUnknown: 0 });
+    expect(performance({ ...RAVI, ...figures() }, [holding({ ...NO_COST, value: null })]))
+      .toMatchObject({ value: null, invested: null, gain: null, unpriced: 1, costUnknown: 1 });
   });
 
   it('knows whose holding it is', () => {
@@ -96,9 +93,8 @@ describe('the return', () => {
   });
 
   it('has a reason when a total has none', () => {
-    const why = (values, mode = 'xirr') => noTotalReturnReason({ ...performance([ASHA]), xirr: null, absolute_return: null, ...values }, mode, today);
-    expect(noTotalReturnReason(performance([ASHA]), 'xirr', today)).toBe('');
-    expect(noTotalReturnReason(performance([ASHA, RAVI]), 'xirr', today)).toBe('');
+    const why = (values, mode = 'xirr') => noTotalReturnReason({ ...performance(ASHA, ASHA.holdings), xirr: null, absolute_return: null, ...values }, mode, today);
+    expect(noTotalReturnReason(performance(ASHA, ASHA.holdings), 'xirr', today)).toBe('');
     expect(why({ value: null })).toBe('There are no prices yet');
     expect(why({ gain: null }, 'absolute')).toBe('What was paid is not known yet');
     expect(why({ incomplete: true })).toBe('Too little is known of what was paid, and when');

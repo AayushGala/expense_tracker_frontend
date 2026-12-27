@@ -53,33 +53,23 @@ export function gainPercent(gain, cost) {
 }
 
 /**
- * What `owners` have together, of everything or of one of GROUPS; null when
- * they hold nothing of it. `gain` is of what has both a price and a cost, and
- * null when nothing has. The server gives an XIRR for each person only, and
- * they cannot be added up: of more than one they are in `xirrs`.
+ * What came of `holdings`, all of them or those of one of GROUPS; null when
+ * there are none. `whole` is where the server says it: an owner, or `all` of
+ * the household. An amount is null when it is not known of any holding.
  */
-export function performance(owners, group = null) {
-  const parts = owners
-    .map((o) => ({
-      owner: o.owner,
-      figures: group ? o.groups[group.key] : o,
-      rows: holdingsOf([o]).filter((h) => !group || group.kinds.includes(h.kind)),
-    }))
-    .filter((part) => part.rows.length > 0);
-  if (parts.length === 0) return null;
-  const rows = parts.flatMap((part) => part.rows);
-  const gained = rows.filter((h) => h.gain != null);
-  const gain = gained.length > 0 ? sum(gained.map((h) => h.gain)) : null;
-  const [only] = parts.length === 1 ? parts : [];
+export function performance(whole, holdings, group = null) {
+  const rows = holdings.filter((h) => !group || group.kinds.includes(h.kind));
+  if (rows.length === 0) return null;
+  const figures = group ? whole.groups[group.key] : whole;
+  const known = (key) => (rows.some((h) => h[key] != null) ? figures[key] : null);
   return {
     rows,
-    value: rows.some((h) => h.value != null) ? sum(parts.map((p) => p.figures.value)) : null,
-    invested: rows.some((h) => h.invested != null) ? sum(parts.map((p) => p.figures.invested)) : null,
-    gain,
-    absolute_return: only ? only.figures.absolute_return : gainPercent(gain, sum(gained.map((h) => h.invested))),
-    xirr: only ? only.figures.xirr : null,
-    xirrs: only ? [] : parts.map((p) => ({ owner: p.owner, xirr: p.figures.xirr })),
-    incomplete: parts.some((p) => p.figures.incomplete),
+    value: known('value'),
+    invested: known('invested'),
+    gain: known('gain'),
+    absolute_return: figures.absolute_return,
+    xirr: figures.xirr,
+    incomplete: figures.incomplete,
     unpriced: rows.filter((h) => h.value == null).length,
     costUnknown: rows.filter((h) => noCostReason(h) || h.cost_pending).length,
   };
@@ -107,7 +97,7 @@ export function noReturnReason(h, mode, sourceless, today = new Date()) {
 
 /** The same for what `performance` gives. */
 export function noTotalReturnReason(total, mode, today = new Date()) {
-  if (returnOf(total, mode) != null || (mode === 'xirr' && total.xirrs.length > 0)) return '';
+  if (returnOf(total, mode) != null) return '';
   if (total.value == null) return 'There are no prices yet';
   if (total.gain == null) return 'What was paid is not known yet';
   if (mode === 'absolute') return 'Nothing was paid for it';

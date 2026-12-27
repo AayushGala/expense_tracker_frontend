@@ -2,7 +2,7 @@ import Card from '../common/Card';
 import HideAmountsToggle from '../common/HideAmountsToggle';
 import Return from './Return';
 import ReturnSwitch from './ReturnSwitch';
-import { gainColor, noTotalReturnReason, priceDay, returnLabel, returnOf, signedMoney } from '../../utils/investments';
+import { gainColor, noTotalReturnReason, priceDay, returnOf, signedMoney } from '../../utils/investments';
 import { momentLabel } from '../../utils/orders';
 
 const labelClass = 'text-[11px] text-gray-400 uppercase tracking-wider font-semibold';
@@ -59,7 +59,7 @@ export default function InvestmentsSummary({
               : <span className={hidden ? 'text-gray-400' : gainColor(total.gain)}>{hidden ? money(total.gain) : signedMoney(total.gain, money)}</span>}
           </Figure>
           <Figure label={mode === 'xirr' ? 'XIRR, a year' : 'Absolute return'}>
-            <TotalReturn total={total} mode={mode} />
+            <Return percent={returnOf(total, mode)} reason={noTotalReturnReason(total, mode)} />
           </Figure>
         </dl>
         {notes.length > 0 && (
@@ -79,17 +79,4 @@ function Figure({ label, children }) {
       <dd className="mt-1 text-[13px] font-bold sm:text-lg">{children}</dd>
     </div>
   );
-}
-
-/** The return of `performance`; of several people their XIRRs, one below the other. */
-function TotalReturn({ total, mode }) {
-  if (mode === 'xirr' && total.xirrs.length > 0) {
-    return total.xirrs.map(({ owner, xirr }) => (
-      <span key={owner} className="flex flex-wrap items-baseline gap-x-1.5 text-[13px] leading-5 sm:text-sm">
-        <span className="font-medium text-gray-500">{owner}</span>
-        <Return percent={xirr} reason={`No ${returnLabel(mode)} can be told for ${owner} yet`} />
-      </span>
-    ));
-  }
-  return <Return percent={returnOf(total, mode)} reason={noTotalReturnReason(total, mode)} />;
 }

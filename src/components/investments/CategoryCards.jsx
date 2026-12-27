@@ -63,13 +63,6 @@ const Percent = ({ value }) => (value == null
 
 /** In words where there is none: a button cannot have another one in it that tells why. */
 function GroupReturn({ total, mode }) {
-  if (mode === 'xirr' && total.xirrs.length > 0) {
-    return total.xirrs.map(({ owner, xirr }) => (
-      <span key={owner} className="ml-3 inline-block whitespace-nowrap">
-        <span className="font-normal text-gray-400">{owner}</span> <Percent value={xirr} />
-      </span>
-    ));
-  }
   const reason = noTotalReturnReason(total, mode);
   return reason ? <span className="text-xs font-normal text-gray-400">{reason}</span> : <Percent value={returnOf(total, mode)} />;
 }

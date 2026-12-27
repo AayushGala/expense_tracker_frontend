@@ -80,7 +80,7 @@ test('the page shows what is held, by group and by owner', async ({ page }) => {
   await expect(us.getByRole('row').nth(1)).toContainText('₹45,000');
   await expect(us.getByRole('row').nth(1)).toContainText('$500.00');
 
-  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await page.getByRole('button', { name: 'Combined', exact: true }).click();
   await page.getByRole('option', { name: 'Ravi' }).click();
   await expect(total).toContainText('₹40,000');
   await expect(total).not.toContainText('It is not known yet');

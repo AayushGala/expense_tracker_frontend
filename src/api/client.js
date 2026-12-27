@@ -179,11 +179,16 @@ const api = {
   // Investments: what everyone holds and what it is worth. Amounts stay
   // decimal strings: go through utils/investments.
   getHoldings: () => request('GET', '/api/investments/holdings'),
+  // What is no longer held, and what it brought.
+  getSoldHoldings: () => request('GET', '/api/investments/sold'),
+  // Every purchase and sale of one security, everyone's, newest first; in pages.
+  getSecurityTrades: (isin, page = 1) =>
+    request('GET', `/api/investments/trades${qs({ security: isin, page, page_size: 200 })}`),
   getValuations: () => request('GET', '/api/investments/valuations'),
   getInvestmentChecks: () => request('GET', '/api/investments/checks'),
   // Asks the price sources now; takes about a second for each stock.
   refreshPrices: () => request('POST', '/api/investments/prices/refresh'),
-  // changes: { yahoo_symbol } and/or { no_price_expected }
+  // changes: { yahoo_symbol }, { nse_symbol } (bonds) and/or { no_price_expected }
   updateSecurity: (isin, changes) =>
     request('PUT', `/api/investments/securities/${encodeURIComponent(isin)}`, changes),
 

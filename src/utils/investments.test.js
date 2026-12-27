@@ -1,71 +1,180 @@
 import { describe, it, expect } from 'vitest';
 import {
-  attention, commonPriceDate, formatUnits, holdingGainPercent, holdingGroups, holdingsOf, investmentTotals,
-  noValueReason, priceDay, signedMoney, signedPercent, valueHistory, valueRange,
+  attention, commonPriceDate, formatUnits, gainColor, GROUPS, holdingsOf, nextSort, noCostReason, noReturnReason,
+  noSoldReturnReason, noTotalReturnReason, noValueReason, performance, priceDay, returnOf, signedMoney, signedPercent,
+  soldOf, sortRows, tradeWords, valueHistory, valueRange,
 } from './investments';
 
 const holding = (values) => ({
   isin: 'INF000X01AA3', name: 'Sample Fund', symbol: '', kind: 'fund', currency: 'INR', units: '100', cost: '1000.00',
   average_price: '10.00', cost_pending_units: '0', cost_pending: false, yahoo_symbol: '', price: '12.00',
-  price_date: '2026-12-24', price_stale: false, no_price_expected: false, value: '1200.00', gain: '200.00', ...values,
+  price_date: '2026-12-24', price_stale: false, no_price_expected: false, value: '1200.00', gain: '200.00',
+  invested: '1000.00', first_bought: '2025-12-24', xirr: '19.90', absolute_return: '20.00', nse_symbol: '', ...values,
 });
 const US = holding({
   isin: 'US:AAPL', name: 'Apple', symbol: 'AAPL', kind: 'us', yahoo_symbol: 'AAPL', currency: 'USD', units: '1', cost: '100.00',
-  price: '110.00', value: '9900.00', gain: '900.00',
+  price: '110.00', value: '9900.00', gain: '900.00', invested: '9000.00', xirr: '9.90', absolute_return: '10.00',
 });
-const NO_COST = { cost: null, average_price: null, gain: null, cost_pending_units: '100', cost_pending: true };
-const NO_PRICE = { price: null, price_date: null, value: null, gain: null };
+const NO_RETURN = { gain: null, xirr: null, absolute_return: null };
+const NO_COST = { ...NO_RETURN, cost: null, average_price: null, invested: null, cost_pending_units: '100', cost_pending: true };
+const NO_PRICE = { ...NO_RETURN, price: null, price_date: null, value: null };
 
-describe('groups', () => {
-  it('go by the kind that the server gives', () => {
-    const kinds = ['us', 'bond', 'stock', 'etf', 'fund'].map((kind) => holding({ kind, name: kind }));
-    expect(holdingGroups(kinds).map((g) => [g.key, g.rows.map((h) => h.name)])).toEqual([
-      ['funds', ['fund']], ['stocks', ['bond', 'etf', 'stock']], ['us', ['us']],
-    ]);
-  });
-
-  it('are sorted by value, what has none last, and leaves out the empty ones', () => {
-    const groups = holdingGroups([
-      holding({ name: 'None', ...NO_PRICE }), holding({ name: 'Small', value: '900.00' }), holding({ name: 'Large', value: '10000.00' }), US,
-    ]);
-    expect(groups.map((g) => [g.title, g.value.toString()])).toEqual([['Mutual funds', '10900'], ['US stocks', '9900']]);
-    expect(groups[0].rows.map((h) => h.name)).toEqual(['Large', 'Small', 'None']);
-  });
-
-  it('are of everyone or of one owner', () => {
-    const owners = [{ owner: 'Asha', holdings: [holding()] }, { owner: 'Ravi', holdings: [US] }];
-    expect(holdingsOf(owners).map((h) => h.owner)).toEqual(['Asha', 'Ravi']);
-    expect(holdingsOf(owners, 'Ravi').map((h) => h.name)).toEqual(['Apple']);
-  });
+const figures = (values) => ({
+  invested: '0.00', value: '0.00', gain: '0.00', xirr: null, absolute_return: null, incomplete: false, ...values,
 });
+const ASHA = {
+  owner: 'Asha', ...figures({ invested: '10000.00', value: '11100.00', gain: '1100.00', xirr: '12.30', absolute_return: '11.00' }),
+  groups: {
+    funds: figures({ invested: '1000.00', value: '1200.00', gain: '200.00', xirr: '19.90', absolute_return: '20.00' }),
+    stocks: figures(),
+    us: figures({ invested: '9000.00', value: '9900.00', gain: '900.00', xirr: '9.90', absolute_return: '10.00' }),
+  },
+  holdings: [holding(), US],
+};
+const RAVIS_FUND = figures({ invested: '3000.00', value: '2400.00', gain: '-600.00', xirr: '-20.00', absolute_return: '-20.00' });
+const RAVI = {
+  owner: 'Ravi', ...RAVIS_FUND, groups: { funds: RAVIS_FUND, stocks: figures(), us: figures() },
+  holdings: [holding({ invested: '3000.00', value: '2400.00', gain: '-600.00', xirr: '-20.00', absolute_return: '-20.00' })],
+};
+const [funds, stocks, us] = GROUPS;
 
-describe('investmentTotals', () => {
-  const plain = (t) => ({ ...t, value: t.value.toString(), cost: t.cost.toString(), gain: t.gain.toString() });
+describe('performance', () => {
+  const plain = (p) => ({ ...p, rows: p.rows.length, value: p.value?.toString(), invested: p.invested?.toString(), gain: p.gain?.toString() });
 
-  it('counts dollars at the rate, the cost too', () => {
-    expect(plain(investmentTotals([holding(), US], '90.00'))).toEqual({
-      value: '11100', cost: '10000', gain: '1100', gainPercent: 11, hasValue: true, hasCost: true,
-      knownPercent: 100, isAllKnown: true, unpriced: 0,
+  it('of one person is what the server says', () => {
+    expect(plain(performance([ASHA]))).toEqual({
+      rows: 2, value: '11100', invested: '10000', gain: '1100', absolute_return: '11.00', xirr: '12.30', xirrs: [],
+      incomplete: false, unpriced: 0, costUnknown: 0,
     });
-    expect(holdingGainPercent(US, '90.00')).toBe(10);
+    expect(plain(performance([ASHA], us))).toMatchObject({ rows: 1, value: '9900', xirr: '9.90' });
+    expect(performance([ASHA], stocks)).toBeNull();
+    expect(performance([])).toBeNull();
   });
 
-  it('gives the gain of the known part alone, and how much of the value that is', () => {
-    // 50 of the 100 units: 600 of 2,400 rupees.
-    const part = holding({ cost: '500.00', cost_pending_units: '50', gain: '100.00' });
-    const totals = plain(investmentTotals([part, holding(NO_COST)], null));
-    expect(totals).toMatchObject({ value: '2400', cost: '500', gain: '100', gainPercent: 20, knownPercent: 25, isAllKnown: false });
+  it('of several adds the money up, but not the XIRRs', () => {
+    expect(plain(performance([ASHA, RAVI], funds))).toMatchObject({
+      rows: 2, value: '3600', invested: '4000', gain: '-400', absolute_return: -10, xirr: null,
+      xirrs: [{ owner: 'Asha', xirr: '19.90' }, { owner: 'Ravi', xirr: '-20.00' }],
+    });
+    // Only one of them has US stocks, so theirs is that of all.
+    expect(performance([ASHA, RAVI], us)).toMatchObject({ xirr: '9.90', xirrs: [] });
   });
 
-  it('leaves out what has no price, its cost too', () => {
-    const totals = plain(investmentTotals([holding(), holding(NO_PRICE)], null));
-    expect(totals).toMatchObject({ value: '1200', cost: '1000', gain: '200', unpriced: 1, isAllKnown: true });
+  it('counts the absolute return on what has a gain only, and says what is missing', () => {
+    const both = performance([ASHA, { ...RAVI, invested: '5000.00', holdings: [...RAVI.holdings, holding({ ...NO_PRICE, invested: '2000.00' })] }]);
+    expect(both.absolute_return).toBeCloseTo(500 / 130, 5);
+    expect(both).toMatchObject({ unpriced: 1, costUnknown: 0 });
+    const none = performance([{ ...RAVI, ...figures(), holdings: [holding({ ...NO_COST, value: null })] }]);
+    expect(none).toMatchObject({ value: null, invested: null, gain: null, unpriced: 1, costUnknown: 1 });
   });
 
-  it('has no gain when no cost is known, and no percentage of nothing', () => {
-    expect(investmentTotals([holding(NO_COST)], null)).toMatchObject({ hasCost: false, knownPercent: 0, isAllKnown: false });
-    expect(investmentTotals([holding(NO_PRICE)], null)).toMatchObject({ hasValue: false, hasCost: false });
-    expect(holdingGainPercent(holding({ cost: '0.00', gain: '1200.00' }))).toBeNull();
+  it('knows whose holding it is', () => {
+    expect(holdingsOf([ASHA, RAVI]).map((h) => h.owner)).toEqual(['Asha', 'Asha', 'Ravi']);
+    expect(holdingsOf([ASHA, RAVI], 'Ravi')).toHaveLength(1);
+  });
+});
+
+describe('the return', () => {
+  const today = new Date(2026, 11, 26);
+
+  it('is the one that was chosen', () => {
+    expect([returnOf(holding(), 'xirr'), returnOf(holding(), 'absolute')]).toEqual(['19.90', '20.00']);
+  });
+
+  it('has a reason when a holding has none', () => {
+    const why = (values, mode = 'xirr') => noReturnReason(holding({ xirr: null, absolute_return: null, ...values }), mode, new Set(), today);
+    expect(noReturnReason(holding(), 'xirr', new Set(), today)).toBe('');
+    expect(why(NO_PRICE)).toBe('No price yet');
+    expect(why(NO_COST)).toBe('What was paid is not known yet');
+    expect(why({ currency: 'USD', invested: null, gain: null })).toBe('The dollar rate of the day it was bought is not known yet');
+    expect(why({ cost_pending: true, cost_pending_units: '50' })).toBe('What was paid for some of the units is not known yet');
+    expect(why({ first_bought: null })).toBe('It is not known when all of it was bought');
+    expect(why({ first_bought: '2026-12-26' })).toBe('Held for less than a day');
+    expect(why({})).toMatch(/^No yearly return/);
+    expect(why({ invested: '0.00' }, 'absolute')).toBe('Nothing was paid for it');
+    expect(noCostReason(holding())).toBe('');
+  });
+
+  it('has a reason when a total has none', () => {
+    const why = (values, mode = 'xirr') => noTotalReturnReason({ ...performance([ASHA]), xirr: null, absolute_return: null, ...values }, mode, today);
+    expect(noTotalReturnReason(performance([ASHA]), 'xirr', today)).toBe('');
+    expect(noTotalReturnReason(performance([ASHA, RAVI]), 'xirr', today)).toBe('');
+    expect(why({ value: null })).toBe('There are no prices yet');
+    expect(why({ gain: null }, 'absolute')).toBe('What was paid is not known yet');
+    expect(why({ incomplete: true })).toBe('Too little is known of what was paid, and when');
+    expect(why({ rows: [holding({ first_bought: '2026-12-26' })] })).toBe('Held for less than a day');
+  });
+});
+
+describe('sorting', () => {
+  const rows = [
+    holding({ name: 'None', ...NO_PRICE }),
+    holding({ name: 'Small', value: '900.00', gain: '50.00', xirr: '30.00', absolute_return: '5.00' }),
+    holding({ name: 'Large', value: '10000.00', gain: '-100.00', xirr: null, absolute_return: '-1.00' }),
+    holding({ name: 'Also small', value: '900.00', gain: '300.00', xirr: '9.00', absolute_return: '40.00' }),
+  ];
+  const names = (key, isAscending = false, mode = 'xirr') => sortRows(rows, { key, isAscending }, mode).map((h) => h.name);
+
+  it('has the largest first and what is not known last, either way', () => {
+    expect(names('value')).toEqual(['Large', 'Also small', 'Small', 'None']);
+    expect(names('value', true)).toEqual(['Also small', 'Small', 'Large', 'None']);
+    expect(names('gain')).toEqual(['Also small', 'Small', 'Large', 'None']);
+  });
+
+  it('by return follows the chosen percentage', () => {
+    expect(names('return')).toEqual(['Small', 'Also small', 'Large', 'None']);
+    expect(names('return', false, 'absolute')).toEqual(['Also small', 'Small', 'Large', 'None']);
+  });
+
+  it('turns round at a second press, and starts over with another column', () => {
+    const once = nextSort({ key: 'value', isAscending: false }, 'value');
+    expect(once).toEqual({ key: 'value', isAscending: true });
+    expect(nextSort(once, 'gain')).toEqual({ key: 'gain', isAscending: false });
+  });
+});
+
+describe('what was sold', () => {
+  const sold = (values) => ({
+    name: 'Tea', first_bought: '2023-01-02', last_sold: '2024-01-02', invested: '1000.00', proceeds: '1100.00', realised_gain: '100.00', xirr: '10.00', ...values,
+  });
+  const owners = [
+    { owner: 'Asha', invested: '1000.00', proceeds: '1100.00', realised_gain: '100.00', sold: [sold(), sold({ invested: null, proceeds: null, realised_gain: null, xirr: null })] },
+    { owner: 'Ravi', invested: '500.00', proceeds: '400.00', realised_gain: '-100.00', sold: [sold({ invested: '500.00', realised_gain: '-100.00' })] },
+  ];
+
+  it('is added up, of everyone or of one', () => {
+    const all = soldOf(owners);
+    expect([all.invested, all.proceeds, all.realisedGain].map(String)).toEqual(['1500', '1500', '0']);
+    expect(all.unknown).toBe(1);
+    expect(all.rows.map((s) => [s.owner, s.absolute_return])).toEqual([['Asha', 10], ['Asha', null], ['Ravi', -20]]);
+    expect(soldOf(owners, 'Ravi').realisedGain.toString()).toBe('-100');
+  });
+
+  it('says why there is no return', () => {
+    expect(noSoldReturnReason(sold(), 'xirr')).toBe('');
+    expect(noSoldReturnReason(sold({ xirr: null, first_bought: '2023-12-20' }), 'xirr')).toMatch(/less than 30 days/);
+    expect(noSoldReturnReason(sold({ xirr: null, realised_gain: null }), 'xirr')).toMatch(/^Not all/);
+  });
+});
+
+describe('tradeWords', () => {
+  const trade = (values) => ({ type: 'buy', isin: 'A', name: 'Old Bank', units: '10', amount: '100.00', source: 'tradebook', to_isin: null, to_name: null, to_units: null, ...values });
+  const words = (values, security = 'A') => tradeWords(trade(values), security);
+
+  it('says what happened', () => {
+    expect(words({})).toEqual({ title: 'Bought', units: '10' });
+    expect(words({ type: 'sell' }).title).toBe('Sold');
+    expect(words({ type: 'opening', amount: null, source: 'statement' }).title).toBe('Held at the start');
+    expect(words({ source: 'cdsl', amount: null }).title).toBe('Units came in');
+    expect(words({ source: 'cdsl', amount: null, type: 'sell' }).title).toBe('Units went out');
+  });
+
+  it('tells a merger from the side of the security that is looked at', () => {
+    const merger = { type: 'convert', to_isin: 'B', to_name: 'New Bank', to_units: '5' };
+    expect(words(merger)).toEqual({ title: 'Became New Bank', units: '10' });
+    expect(words(merger, 'B')).toEqual({ title: 'Came from Old Bank', units: '5' });
+    expect(words({ ...merger, type: 'demerger', units: '0' })).toEqual({ title: 'Demerger, New Bank came out of it', units: null });
+    expect(words({ ...merger, type: 'demerger' }, 'B')).toEqual({ title: 'Came from the demerger of Old Bank', units: '5' });
   });
 });
 
@@ -75,6 +184,8 @@ describe('words', () => {
     expect(priceDay('2026-12-24', new Date(2026, 11, 26))).toBe('24 Dec');
     expect(priceDay('2025-12-24', new Date(2026, 11, 26))).toBe('24 Dec 2025');
     expect([16.04, -0.42, 0.01].map(signedPercent)).toEqual(['+16.0%', '−0.4%', '0.0%']);
+    expect(['1240.55', '-0.40'].map(signedPercent)).toEqual(['+1,240.6%', '−0.4%']);
+    expect(['1.00', '-1.00', '0.00'].map(gainColor)).toEqual(['text-emerald-700', 'text-rose-600', 'text-gray-500']);
     const money = (v) => `₹${v}`;
     expect(['200.00', '-200.00', '0.00'].map((v) => signedMoney(v, money))).toEqual(['+₹200', '−₹200', '₹0']);
   });
@@ -138,10 +249,20 @@ describe('attention', () => {
     const found = attention(refreshed(
       failure('A', 'BANK.NS', 'Yahoo does not know this symbol'), failure('B', 'TEA.NS'), failure('C', 'STEEL.NS'), rate,
     ), held);
-    expect(found.symbols).toEqual([{ isin: 'A', name: 'Bank', tried: 'BANK.NS', error: 'Yahoo does not know this symbol' }]);
+    expect(found.symbols).toEqual([{ isin: 'A', name: 'Bank', source: 'yahoo', tried: 'BANK.NS', error: 'Yahoo does not know this symbol' }]);
     expect(found.failures).toEqual([
       { error: 'Yahoo did not answer', names: ['Tea', 'Steel'] }, { error: rate.error, names: [] },
     ]);
+  });
+
+  it('asks for the NSE symbol of a bond', () => {
+    const bond = holding({ isin: 'A', name: 'Gold bond', kind: 'bond', ...NO_PRICE });
+    const wanted = attention(checks({ no_price_source: [{ isin: 'A', name: 'Gold bond' }] }), [bond]);
+    expect(wanted.symbols).toEqual([{ isin: 'A', name: 'Gold bond', source: 'nse', tried: '', error: '' }]);
+    const tried = attention(refreshed(failure('A', 'SGBX', 'not traded')), [{ ...bond, nse_symbol: 'SGBX' }]);
+    expect(tried.symbols).toMatchObject([{ source: 'nse', tried: 'SGBX', error: 'not traded' }]);
+    // What Yahoo said before it had one says nothing any more.
+    expect(attention(refreshed(failure('A', 'GOLD.NS')), [{ ...bond, yahoo_symbol: 'GOLD.NS', nse_symbol: 'SGBX' }]).isEmpty).toBe(true);
   });
 
   it('forgets a failure once the security has another symbol, needs no price or is sold', () => {

@@ -1,9 +1,11 @@
-import { shortDay } from './orders';
+import { isoDay, shortDay } from './orders';
 import { D, sum, toNumber, ZERO } from './money';
 
-// Holdings, their history and what is wrong with them, from /api/investments.
-// `cost_pending` and `cost_pending_units` are about what was paid; what a
-// security is worth now is `price`.
+// Holdings, their returns, what was sold, their history and what is wrong
+// with them, from /api/investments. `cost_pending` and `cost_pending_units`
+// are about what was paid; what a security is worth now is `price`. Amounts
+// are in rupees, but for `cost`, `average_price`, `price` and the
+// `..._in_currency` ones. The server works out every return.
 
 const unitsFormatter = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 6 });
 const dollarFormatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -14,32 +16,19 @@ export const formatUSD = (amount) => dollarFormatter.format(toNumber(amount));
 /** "24 Dec", with the year when it is another one: "31 Dec 2025" */
 export function priceDay(day, today = new Date()) {
   const year = day.slice(0, 4);
-  return year === String(today.getFullYear()) ? shortDay(day) : `${shortDay(day)} ${year}`;
+  return year === String(today.getFullYear()) ? shortDay(day) : fullDay(day);
 }
+
+/** "24 Dec 2026", where years are compared. */
+export const fullDay = (day) => `${shortDay(day)} ${day.slice(0, 4)}`;
 
 // ---- groups ----
 
 export const GROUPS = [
   { key: 'funds', title: 'Mutual funds', kinds: ['fund'] },
-  { key: 'stocks', title: 'Stocks and ETFs', kinds: ['stock', 'etf', 'bond'] },
+  { key: 'stocks', title: 'Stocks & ETFs', kinds: ['stock', 'etf', 'bond'] },
   { key: 'us', title: 'US stocks', kinds: ['us'] },
 ];
-
-/** Largest first; what has no value comes last, by name. */
-function byValue(a, b) {
-  if (a.value == null || b.value == null) {
-    return (a.value == null) - (b.value == null) || a.name.localeCompare(b.name);
-  }
-  return D(b.value).comparedTo(D(a.value)) || a.name.localeCompare(b.name);
-}
-
-/** The groups that have something, each with its holdings and what they are worth. */
-export function holdingGroups(holdings) {
-  return GROUPS.map((group) => {
-    const rows = holdings.filter((h) => group.kinds.includes(h.kind)).sort(byValue);
-    return { ...group, rows, value: sum(rows.map((h) => h.value)), hasValue: rows.some((h) => h.value != null) };
-  }).filter((group) => group.rows.length > 0);
-}
 
 /** Everyone's holdings, or those of `owner`, in one list; each knows its owner. */
 export function holdingsOf(owners, owner = '') {
@@ -48,55 +37,183 @@ export function holdingsOf(owners, owner = '') {
     .flatMap((o) => o.holdings.map((h) => ({ ...h, owner: o.owner })));
 }
 
-// ---- what it is worth, and what was paid ----
+// ---- returns ----
 
-/** The part of a holding's units whose cost is known, 0 to 1. */
-const knownPart = (h) => {
-  const units = D(h.units);
-  return h.cost == null || units.lte(0) ? ZERO : units.minus(D(h.cost_pending_units)).div(units);
-};
+/** The two ways to say what came of the money: a yearly rate, or percent of what was paid. */
+export const RETURN_MODES = [{ key: 'xirr', label: 'XIRR' }, { key: 'absolute', label: 'Absolute' }];
 
-/** What was paid, in rupees; `rate` is what a dollar is counted at. */
-const paid = (h, rate) => (h.currency === 'USD' ? D(h.cost).times(D(rate)) : D(h.cost));
+export const returnLabel = (mode) => RETURN_MODES.find((m) => m.key === mode).label;
+
+/** The return of a holding, a group or an owner, in percent; null when it is not known. */
+export const returnOf = (figures, mode) => (mode === 'absolute' ? figures.absolute_return : figures.xirr);
 
 /** The gain in percent of what was paid; null when nothing was. */
 export function gainPercent(gain, cost) {
-  return D(cost).gt(0) ? toNumber(D(gain).div(D(cost)).times(100)) : null;
+  return gain != null && D(cost).gt(0) ? toNumber(D(gain).div(D(cost)).times(100)) : null;
 }
 
-export const holdingGainPercent = (h, rate) => (h.gain == null ? null : gainPercent(h.gain, paid(h, rate)));
+/**
+ * What `owners` have together, of everything or of one of GROUPS; null when
+ * they hold nothing of it. `gain` is of what has both a price and a cost, and
+ * null when nothing has. The server gives an XIRR for each person only, and
+ * they cannot be added up: of more than one they are in `xirrs`.
+ */
+export function performance(owners, group = null) {
+  const parts = owners
+    .map((o) => ({
+      owner: o.owner,
+      figures: group ? o.groups[group.key] : o,
+      rows: holdingsOf([o]).filter((h) => !group || group.kinds.includes(h.kind)),
+    }))
+    .filter((part) => part.rows.length > 0);
+  if (parts.length === 0) return null;
+  const rows = parts.flatMap((part) => part.rows);
+  const gained = rows.filter((h) => h.gain != null);
+  const gain = gained.length > 0 ? sum(gained.map((h) => h.gain)) : null;
+  const [only] = parts.length === 1 ? parts : [];
+  return {
+    rows,
+    value: rows.some((h) => h.value != null) ? sum(parts.map((p) => p.figures.value)) : null,
+    invested: rows.some((h) => h.invested != null) ? sum(parts.map((p) => p.figures.invested)) : null,
+    gain,
+    absolute_return: only ? only.figures.absolute_return : gainPercent(gain, sum(gained.map((h) => h.invested))),
+    xirr: only ? only.figures.xirr : null,
+    xirrs: only ? [] : parts.map((p) => ({ owner: p.owner, xirr: p.figures.xirr })),
+    incomplete: parts.some((p) => p.figures.incomplete),
+    unpriced: rows.filter((h) => h.value == null).length,
+    costUnknown: rows.filter((h) => noCostReason(h) || h.cost_pending).length,
+  };
+}
+
+/** Why it is not known what a holding cost; '' when some of it is. */
+export function noCostReason(h) {
+  if (h.invested != null) return '';
+  return h.cost == null ? 'What was paid is not known yet' : 'The dollar rate of the day it was bought is not known yet';
+}
+
+const NO_YEARLY_RETURN = 'No yearly return can be worked out from these dates and amounts';
+const isBoughtToday = (h, today) => h.first_bought != null && h.first_bought >= isoDay(today);
+
+/** Why a holding has no return; '' when it has one. */
+export function noReturnReason(h, mode, sourceless, today = new Date()) {
+  if (returnOf(h, mode) != null) return '';
+  const known = noValueReason(h, sourceless) || noCostReason(h);
+  if (known) return known;
+  if (mode === 'absolute') return 'Nothing was paid for it';
+  if (h.cost_pending) return 'What was paid for some of the units is not known yet';
+  if (h.first_bought == null) return 'It is not known when all of it was bought';
+  return isBoughtToday(h, today) ? 'Held for less than a day' : NO_YEARLY_RETURN;
+}
+
+/** The same for what `performance` gives. */
+export function noTotalReturnReason(total, mode, today = new Date()) {
+  if (returnOf(total, mode) != null || (mode === 'xirr' && total.xirrs.length > 0)) return '';
+  if (total.value == null) return 'There are no prices yet';
+  if (total.gain == null) return 'What was paid is not known yet';
+  if (mode === 'absolute') return 'Nothing was paid for it';
+  if (total.incomplete) return 'Too little is known of what was paid, and when';
+  return total.rows.every((h) => isBoughtToday(h, today)) ? 'Held for less than a day' : NO_YEARLY_RETURN;
+}
+
+// ---- what was sold ----
+
+/** Of everyone or of `owner`: the securities that are no longer held, and their totals. */
+export function soldOf(owners, owner = '') {
+  const shown = owners.filter((o) => !owner || o.owner === owner);
+  const rows = shown.flatMap((o) => o.sold.map((s) => ({
+    ...s, owner: o.owner, absolute_return: gainPercent(s.realised_gain, s.invested),
+  })));
+  const total = (key) => sum(shown.map((o) => o[key]));
+  return {
+    rows,
+    invested: total('invested'),
+    proceeds: total('proceeds'),
+    realisedGain: total('realised_gain'),
+    unknown: rows.filter((s) => s.realised_gain == null).length,
+  };
+}
+
+const daysFrom = (from, to) => Math.round((new Date(`${to}T00:00:00`) - new Date(`${from}T00:00:00`)) / 86400000);
+
+/** How many days ago something was bought. */
+export const daysHeld = (firstBought, today = new Date()) => daysFrom(firstBought, isoDay(today));
+
+/** Why something that was sold has no return; '' when it has one. */
+export function noSoldReturnReason(s, mode) {
+  if (returnOf(s, mode) != null) return '';
+  if (s.realised_gain == null) return 'Not all of its purchases and sales are known';
+  if (mode === 'absolute') return 'Nothing was paid for it';
+  // The server gives none below that.
+  const isShort = s.first_bought && daysFrom(s.first_bought, s.last_sold) < 30;
+  return isShort ? 'Held for less than 30 days, too short for a yearly return' : NO_YEARLY_RETURN;
+}
+
+// ---- sorting ----
+
+const numberOf = (v) => (v == null ? null : toNumber(v));
+
+/** What a list can be sorted by. */
+const SORT_VALUES = {
+  value: (h) => numberOf(h.value),
+  gain: (h) => numberOf(h.gain),
+  return: (row, mode) => numberOf(returnOf(row, mode)),
+  invested: (row) => numberOf(row.invested),
+  proceeds: (s) => numberOf(s.proceeds),
+  realised_gain: (s) => numberOf(s.realised_gain),
+  last_sold: (s) => s.last_sold,
+};
+
+/** `sort` is { key, isAscending }. What is not known comes last either way; equal ones go by name. */
+export function sortRows(rows, { key, isAscending }, mode) {
+  const valueOf = (row) => SORT_VALUES[key](row, mode);
+  return [...rows].sort((a, b) => {
+    const [x, y] = [valueOf(a), valueOf(b)];
+    if (x == null || y == null) return (x == null) - (y == null) || a.name.localeCompare(b.name);
+    const order = x < y ? -1 : x > y ? 1 : 0;
+    return (isAscending ? order : -order) || a.name.localeCompare(b.name);
+  });
+}
+
+/** The sort after a press on a column: the largest first, and the other way round at a second press. */
+export const nextSort = (sort, key) => ({ key, isAscending: sort.key === key && !sort.isAscending });
+
+// ---- trades ----
+
+const PLAIN_TYPES = { buy: 'Bought', sell: 'Sold', opening: 'Held at the start', remove: 'Taken out' };
 
 /**
- * The sums at the top. `cost` and `gain` are of the same units, those with
- * both a price and a known cost, so that the one is a percentage of the
- * other; `knownPercent` says how much of the value that is.
+ * An entry of /trades from the side of `security`: what happened in plain
+ * words, and how many units (null: a demerger leaves them as they are).
  */
-export function investmentTotals(holdings, rate) {
-  const priced = holdings.filter((h) => h.value != null);
-  const known = priced.filter((h) => h.gain != null);
-  const value = sum(priced.map((h) => h.value));
-  const cost = sum(known.map((h) => paid(h, rate)));
-  const gain = sum(known.map((h) => h.gain));
-  const knownValue = sum(known.map((h) => D(h.value).times(knownPart(h))));
-  const isAllKnown = known.length === priced.length && known.every((h) => D(h.cost_pending_units).isZero());
-  return {
-    value,
-    cost,
-    gain,
-    gainPercent: gainPercent(gain, cost),
-    hasValue: priced.length > 0,
-    hasCost: known.length > 0,
-    knownPercent: isAllKnown ? 100 : value.gt(0) ? toNumber(knownValue.div(value).times(100)) : 0,
-    isAllKnown,
-    unpriced: holdings.length - priced.length,
-  };
+export function tradeWords(trade, security) {
+  const { type, units } = trade;
+  if (type === 'convert' || type === 'demerger') {
+    if (trade.isin !== security) {
+      return { title: `Came from ${type === 'demerger' ? 'the demerger of ' : ''}${trade.name}`, units: trade.to_units };
+    }
+    return type === 'demerger'
+      ? { title: `Demerger, ${trade.to_name} came out of it`, units: null }
+      : { title: `Became ${trade.to_name}`, units };
+  }
+  // The depository told only that units moved.
+  if (trade.source === 'cdsl' && trade.amount == null) return { title: type === 'buy' ? 'Units came in' : 'Units went out', units };
+  return { title: PLAIN_TYPES[type] ?? type, units };
+}
+
+// ---- words ----
+
+/** Green for a gain, red for a loss. */
+export function gainColor(amount) {
+  const n = D(amount);
+  return n.isZero() ? 'text-gray-500' : n.gt(0) ? 'text-emerald-700' : 'text-rose-600';
 }
 
 /** "+16.0%", "−0.4%" */
 export function signedPercent(percent) {
-  const text = Math.abs(percent).toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const n = toNumber(percent);
+  const text = Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   if (text === '0.0') return '0.0%';
-  return `${percent < 0 ? '−' : '+'}${text}%`;
+  return `${n < 0 ? '−' : '+'}${text}%`;
 }
 
 /** "+₹1,600", "−₹400"; `money` writes the amount without a sign. */
@@ -178,8 +295,9 @@ function byError(failures, nameOf) {
 
 /**
  * What a person should look at. `symbols` are the securities whose price
- * nobody gives: those without a source, and those whose Yahoo symbol brought
- * nothing (`tried`, and why in `error`). A failure of the last refresh says
+ * nobody gives: those without a source, and those whose symbol brought nothing
+ * (`tried`, and why in `error`). `source` is who is asked with a symbol: 'nse'
+ * for a bond, which Yahoo Finance does not have, else 'yahoo'. A failure of the last refresh says
  * nothing any more once the security was sold, has another symbol or needs
  * no price.
  */
@@ -188,12 +306,15 @@ export function attention(checks, holdings) {
   const nameOf = (f) => held.get(f.security).name || f.symbol;
   const failed = (checks?.last_refresh?.failed ?? []).filter((f) => {
     const h = held.get(f.security);
-    return !f.security || (h && h.yahoo_symbol === f.symbol && !h.no_price_expected);
+    return !f.security || (h && (h.nse_symbol || h.yahoo_symbol) === f.symbol && !h.no_price_expected);
   });
+  const sourceOf = (isin) => (held.get(isin)?.kind === 'bond' ? 'nse' : 'yahoo');
   const isMendable = (f) => f.security && (held.get(f.security).price == null || held.get(f.security).price_stale);
   const symbols = [
-    ...(checks?.no_price_source ?? []).map((s) => ({ isin: s.isin, name: s.name, tried: '', error: '' })),
-    ...failed.filter(isMendable).map((f) => ({ isin: f.security, name: nameOf(f), tried: f.symbol, error: f.error })),
+    ...(checks?.no_price_source ?? []).map((s) => ({ isin: s.isin, name: s.name, source: sourceOf(s.isin), tried: '', error: '' })),
+    ...failed.filter(isMendable).map((f) => ({
+      isin: f.security, name: nameOf(f), source: sourceOf(f.security), tried: f.symbol, error: f.error,
+    })),
   ];
   // What can be mended by another symbol is said beside its form.
   const failures = byError(failed.filter((f) => !isMendable(f)), nameOf);

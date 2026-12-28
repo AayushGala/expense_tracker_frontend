@@ -324,6 +324,14 @@ export async function createExpense({
   return res.json();
 }
 
+export async function createTransfer({ amount, fromAccountId, toAccountId, date = todayISO() }) {
+  const res = await apiFetch('/api/transactions', {
+    method: 'POST',
+    body: JSON.stringify({ type: 'transfer', date, amount, from_account_id: fromAccountId, to_account_id: toAccountId }),
+  });
+  return res.json();
+}
+
 // shares: [{ person_name, amount }]
 export async function createSplitExpense({
   totalAmount, myShare, accountId, categoryId, receivableAccountId,

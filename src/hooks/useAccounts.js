@@ -3,6 +3,7 @@ import { useData } from '../context/DataContext';
 import api from '../api/client';
 import { useApiResource } from './useApiResource';
 import { D, ZERO } from '../utils/money';
+import { valuationOf, worthOf } from '../utils/accounts';
 
 // Account list/grouping comes from the (light) in-context accounts array;
 // balances + net worth are computed server-side (/api/accounts/balances/) so
@@ -33,12 +34,15 @@ export function useAccounts() {
   );
 
   // Keep the Decimal contract the components expect (AmountDisplay / sum()).
-  const balances = useMemo(() => {
-    const map = new Map();
-    for (const b of data?.balances ?? []) {
-      map.set(b.account_id, D(b.balance));
-    }
-    return map;
+  // The balance is what the entries make it; the worth is what counts in
+  // totals: the market value of an account valued by investments.
+  const { rows, balances, worths } = useMemo(() => {
+    const list = data?.balances ?? [];
+    return {
+      rows: new Map(list.map((b) => [b.account_id, b])),
+      balances: new Map(list.map((b) => [b.account_id, D(b.balance)])),
+      worths: new Map(list.map((b) => [b.account_id, worthOf(b)])),
+    };
   }, [data]);
 
   const netWorth = useMemo(() => D(data?.net_worth ?? 0), [data]);
@@ -54,10 +58,11 @@ export function useAccounts() {
   }, [data]);
 
   // Nothing recorded, so nothing to check. Only what the server says so of: it
-  // leaves out inactive accounts, and before it answers nothing is known.
+  // leaves out inactive accounts, and before it answers nothing is known. An
+  // account with a market value counts, so it is not unused.
   const isUnused = useCallback(
-    (accountId) => balances.has(accountId) && !accountsWithEntries.has(accountId),
-    [balances, accountsWithEntries]
+    (accountId) => rows.has(accountId) && !accountsWithEntries.has(accountId) && rows.get(accountId).market_value == null,
+    [rows, accountsWithEntries]
   );
 
   const getAccountBalance = useCallback(
@@ -65,12 +70,21 @@ export function useAccounts() {
     [balances]
   );
 
+  const getAccountWorth = useCallback(
+    (accountId) => worths.get(accountId) ?? ZERO,
+    [worths]
+  );
+
+  const getValuation = useCallback((accountId) => valuationOf(rows.get(accountId)), [rows]);
+
   return {
     accounts: activeAccounts,
     accountsByType,
-    balances,
+    worths,
     netWorth,
     getAccountBalance,
+    getAccountWorth,
+    getValuation,
     accountsWithEntries,
     isUnused,
     hasBalances: data !== null,

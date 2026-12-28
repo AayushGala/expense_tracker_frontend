@@ -88,12 +88,12 @@ function OwnerToggle({ value, onChange, options }) {
 // NetWorthCard
 // ---------------------------------------------------------------------------
 
-function NetWorthCard({ accountsByType, balances, netWorth }) {
-  // Balances are Decimals — using `+` on Decimal goes through valueOf() which
+function NetWorthCard({ accountsByType, worths, netWorth }) {
+  // Worths are Decimals — using `+` on Decimal goes through valueOf() which
   // is a string, so we'd silently get string-concatenation. Sum via the
   // Decimal-aware helper instead.
   const totalOf = (accounts) =>
-    sum(accounts.map((a) => balances.get(a.id) ?? ZERO));
+    sum(accounts.map((a) => worths.get(a.id) ?? ZERO));
 
   const totalAssets     = totalOf(accountsByType.asset ?? []);
   const totalReceivable = totalOf(accountsByType.receivable ?? []);
@@ -349,7 +349,7 @@ function RecentTransactions({ transactions }) {
 
 export default function DashboardPage() {
   const { isLoading } = useData();
-  const { accountsByType, balances, netWorth, getAccountBalance } = useAccounts();
+  const { accountsByType, worths, netWorth, getAccountWorth } = useAccounts();
   const { owners } = useOwners();
 
   // URL-backed so dashboard filters survive reload/share.
@@ -386,18 +386,18 @@ export default function DashboardPage() {
   const filteredNetWorth = useMemo(() => {
     if (!ownerValue) return netWorth;
     const totalOf = (accounts) =>
-      sum(accounts.map((a) => getAccountBalance(a.id) ?? ZERO));
+      sum(accounts.map((a) => getAccountWorth(a.id)));
     const assets = totalOf(filteredAccountsByType.asset ?? []);
     const receivable = totalOf(filteredAccountsByType.receivable ?? []);
     const liability = totalOf(filteredAccountsByType.liability ?? []);
     return assets.plus(receivable).minus(liability);
-  }, [ownerValue, filteredAccountsByType, getAccountBalance, netWorth]);
+  }, [ownerValue, filteredAccountsByType, getAccountWorth, netWorth]);
 
-  const filteredBalances = useMemo(() => {
-    if (!ownerValue) return balances;
-    // Return only balances for accounts matching the owner
+  const filteredWorths = useMemo(() => {
+    if (!ownerValue) return worths;
+    // Return only the worths of accounts matching the owner
     const filtered = new Map();
-    for (const [id, balance] of balances) {
+    for (const [id, worth] of worths) {
       const allAccounts = [
         ...(accountsByType.asset ?? []),
         ...(accountsByType.liability ?? []),
@@ -405,11 +405,11 @@ export default function DashboardPage() {
       ];
       const account = allAccounts.find((a) => a.id === id);
       if (account?.owner === ownerValue) {
-        filtered.set(id, balance);
+        filtered.set(id, worth);
       }
     }
     return filtered;
-  }, [ownerValue, balances, accountsByType]);
+  }, [ownerValue, worths, accountsByType]);
 
   // Recent activity: the most recent page of transactions for the current
   // beneficiary/owner filter (server-paginated, no full in-memory set).
@@ -446,7 +446,7 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <NetWorthCard
           accountsByType={filteredAccountsByType}
-          balances={filteredBalances}
+          worths={filteredWorths}
           netWorth={filteredNetWorth}
         />
         <ThisMonthCard filters={reportFilters} />

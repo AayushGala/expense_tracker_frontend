@@ -15,9 +15,11 @@ import { lastMonthEnd } from '../../utils/bookClose';
  * period. Only the most recent close can be reopened.
  */
 export default function BookCloseManager() {
-  const { closed_through, loadData } = useData();
+  const { accounts, closed_through, loadData } = useData();
   const toast = useToast();
   const [hideAmounts] = useHideAmounts();
+  // Elsewhere net worth then counts the market value; a close never does.
+  const isBookValue = accounts.some((a) => a.valued_by_investments);
 
   const [closes, setCloses] = useState([]);
   const [closeDate, setCloseDate] = useState(lastMonthEnd());
@@ -133,7 +135,7 @@ export default function BookCloseManager() {
                     )}
                   </p>
                   <p className="text-[11px] text-gray-400 mt-0.5">
-                    Net worth {hideAmounts ? MASKED_AMOUNT : formatINR(close.net_worth)} · closed {formatDate(close.created_at)}
+                    Net worth {hideAmounts ? MASKED_AMOUNT : formatINR(close.net_worth)}{isBookValue && ' at book value'} · closed {formatDate(close.created_at)}
                     {close.notes ? ` · ${close.notes}` : ''}
                   </p>
                 </div>

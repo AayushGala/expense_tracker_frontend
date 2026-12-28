@@ -118,6 +118,9 @@ export default function AccountHistory({ owners = [] }) {
       <Card className="p-5">
         <p className="text-sm font-medium text-gray-600 mb-3">
           Balance over time — {selectedAccount?.name ?? ''}
+          {selectedAccount?.valued_by_investments && (
+            <span className="block text-xs font-normal text-gray-400">Money put in, not what the investments are worth.</span>
+          )}
         </p>
         {chartData.length === 0 ? (
           <p className="text-sm text-gray-400 text-center py-10">

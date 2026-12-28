@@ -1,12 +1,31 @@
 import { useEffect, useMemo, useState } from 'react';
 import Card from '../common/Card';
 import Dropdown from '../common/Dropdown';
+import Toggle from '../common/Toggle';
 import { useData } from '../../context/DataContext';
 import { useAccounts } from '../../hooks/useAccounts';
 import { useOwners } from '../../hooks/useOwners';
+import { errorClass } from '../../utils/formStyles';
 
 const inputClass =
   'text-sm border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent hover:border-gray-300 transition-colors';
+
+/** What is wrong with a change that was refused, in words. */
+const errorText = (err) => err.fields?.valued_by_investments ?? err.message;
+
+function InvestmentsSwitch({ checked, onChange, owner, disabled }) {
+  return (
+    <div className="mt-3 flex items-start justify-between gap-4">
+      <div className="flex-1 min-w-0">
+        <p className="text-[13px] font-medium text-gray-700">Value from Investments</p>
+        <p className="text-xs text-gray-400 mt-0.5">
+          Net worth counts this account at what {owner ? `${owner}’s` : 'its owner’s'} investments are worth today, not at the money put in.
+        </p>
+      </div>
+      <Toggle checked={checked} onClick={() => onChange(!checked)} disabled={disabled} label="Value from Investments" />
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Account Row
@@ -44,125 +63,161 @@ function SuffixInput({ account, onUpdate }) {
 function AccountRow({ account, hasEntries, onUpdate, onDelete, owners }) {
   const [editing, setEditing]     = useState(false);
   const [name, setName]           = useState(account.name);
-  const [savingName, setSavingName] = useState(false);
+  const [saving, setSaving]       = useState(false);
   const [toggling, setToggling]   = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isValued, setIsValued]   = useState(false);
+  const [error, setError]         = useState('');
 
-  async function handleSaveName() {
-    const trimmed = name.trim();
-    if (trimmed && trimmed !== account.name) {
-      setSavingName(true);
-      await onUpdate(account.id, { name: trimmed });
-      setSavingName(false);
+  // Whether the change was accepted; if not, the row says why.
+  async function update(id, changes) {
+    setError('');
+    try {
+      await onUpdate(id, changes);
+      return true;
+    } catch (err) {
+      setError(errorText(err));
+      return false;
     }
+  }
+
+  function startEditing() {
+    setName(account.name);
+    setIsValued(Boolean(account.valued_by_investments));
+    setError('');
+    setEditing(true);
+  }
+
+  function cancelEditing() {
+    setError('');
     setEditing(false);
+  }
+
+  async function handleSave() {
+    const trimmed = name.trim();
+    const changes = {};
+    if (trimmed && trimmed !== account.name) changes.name = trimmed;
+    if (isValued !== Boolean(account.valued_by_investments)) changes.valued_by_investments = isValued;
+    if (Object.keys(changes).length > 0) {
+      setSaving(true);
+      const isSaved = await update(account.id, changes);
+      setSaving(false);
+      if (!isSaved) return;
+    }
+    cancelEditing();
   }
 
   async function handleToggleActive() {
     setToggling(true);
-    await onUpdate(account.id, { is_active: !account.is_active });
+    await update(account.id, { is_active: !account.is_active });
     setToggling(false);
   }
 
   const isInactive = account.is_active === false;
 
   return (
-    <div className={`flex items-center gap-2.5 py-2.5 group ${isInactive ? 'opacity-40' : ''}`}>
-      {editing ? (
-        <>
-          <input
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleSaveName();
-              if (e.key === 'Escape') { setName(account.name); setEditing(false); }
-            }}
-            className={`flex-1 ${inputClass} !border-accent`}
-          />
-          <button
-            onClick={handleSaveName}
-            disabled={savingName}
-            className="text-xs px-3 py-1.5 bg-brand text-white rounded-lg font-semibold hover:bg-brand-hover disabled:opacity-50 transition-colors"
-          >
-            {savingName ? '...' : 'Save'}
-          </button>
-          <button
-            onClick={() => { setName(account.name); setEditing(false); }}
-            className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-500 hover:bg-gray-50 font-medium transition-colors"
-          >
-            Cancel
-          </button>
-        </>
-      ) : (
-        <>
-          <span className="flex-1 text-[13px] text-gray-700 truncate">
-            {account.name}
-          </span>
-          {account.sub_type_label && (
-            <span className="text-[11px] text-gray-400 shrink-0">{account.sub_type_label}</span>
-          )}
-          <SuffixInput account={account} onUpdate={onUpdate} />
-          {owners.length > 0 && (
-            <select
-              value={account.owner || ''}
-              onChange={async (e) => {
-                await onUpdate(account.id, { owner: e.target.value });
+    <div className={`py-2.5 group ${isInactive ? 'opacity-40' : ''}`}>
+      <div className="flex items-center gap-2.5">
+        {editing ? (
+          <>
+            <input
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSave();
+                if (e.key === 'Escape') cancelEditing();
               }}
-              className="text-[11px] border border-gray-200 rounded-lg px-1.5 py-1 text-gray-500 focus:outline-none focus:ring-1 focus:ring-accent/30 shrink-0"
-            >
-              <option value="">No owner</option>
-              {owners.map((o) => (
-                <option key={o} value={o}>{o}</option>
-              ))}
-            </select>
-          )}
-          <div className="flex items-center gap-1 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+              className={`flex-1 min-w-0 ${inputClass} !border-accent`}
+            />
             <button
-              onClick={() => setEditing(true)}
-              className="text-xs text-gray-400 hover:text-accent px-2 py-1 rounded-lg hover:bg-accent-light/30 font-medium transition-colors shrink-0"
+              onClick={handleSave}
+              disabled={saving}
+              className="text-xs px-3 py-1.5 bg-brand text-white rounded-lg font-semibold hover:bg-brand-hover disabled:opacity-50 transition-colors"
             >
-              Rename
+              {saving ? '...' : 'Save'}
             </button>
             <button
-              onClick={handleToggleActive}
-              disabled={toggling}
-              className={`text-xs px-2.5 py-1 rounded-lg font-medium shrink-0 disabled:opacity-40 transition-colors text-gray-400 ${
-                isInactive
-                  ? 'hover:text-emerald-600 hover:bg-emerald-50'
-                  : 'hover:text-amber-600 hover:bg-amber-50'
-              }`}
+              onClick={cancelEditing}
+              className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-500 hover:bg-gray-50 font-medium transition-colors"
             >
-              {toggling ? '...' : isInactive ? 'Activate' : 'Deactivate'}
+              Cancel
             </button>
-            {confirmDelete ? (
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => { onDelete(account.id); setConfirmDelete(false); }}
-                  className="text-xs px-2.5 py-1 bg-brand text-white rounded-lg font-semibold hover:bg-brand-hover transition-colors"
-                >
-                  Confirm
-                </button>
-                <button
-                  onClick={() => setConfirmDelete(false)}
-                  className="text-xs px-2.5 py-1 border border-gray-200 rounded-lg text-gray-500 hover:bg-gray-50 font-medium transition-colors"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={() => setConfirmDelete(true)}
-                disabled={hasEntries}
-                title={hasEntries ? 'Cannot delete accounts with transactions' : ''}
-                className="text-xs text-gray-400 hover:text-brand px-2 py-1 rounded-lg hover:bg-brand/10 font-medium transition-colors shrink-0 disabled:opacity-30 disabled:hover:text-gray-400 disabled:hover:bg-transparent"
-              >
-                Delete
-              </button>
+          </>
+        ) : (
+          <>
+            <span className="flex-1 text-[13px] text-gray-700 truncate">
+              {account.name}
+            </span>
+            {account.sub_type_label && (
+              <span className="text-[11px] text-gray-400 shrink-0">{account.sub_type_label}</span>
             )}
-          </div>
-        </>
+            <SuffixInput account={account} onUpdate={update} />
+            {owners.length > 0 && (
+              <select
+                value={account.owner || ''}
+                onChange={async (e) => {
+                  await update(account.id, { owner: e.target.value });
+                }}
+                className="text-[11px] border border-gray-200 rounded-lg px-1.5 py-1 text-gray-500 focus:outline-none focus:ring-1 focus:ring-accent/30 shrink-0"
+              >
+                <option value="">No owner</option>
+                {owners.map((o) => (
+                  <option key={o} value={o}>{o}</option>
+                ))}
+              </select>
+            )}
+            <div className="flex items-center gap-1 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+              <button
+                onClick={startEditing}
+                className="text-xs text-gray-400 hover:text-accent px-2 py-1 rounded-lg hover:bg-accent-light/30 font-medium transition-colors shrink-0"
+              >
+                Edit
+              </button>
+              <button
+                onClick={handleToggleActive}
+                disabled={toggling}
+                className={`text-xs px-2.5 py-1 rounded-lg font-medium shrink-0 disabled:opacity-40 transition-colors text-gray-400 ${
+                  isInactive
+                    ? 'hover:text-emerald-600 hover:bg-emerald-50'
+                    : 'hover:text-amber-600 hover:bg-amber-50'
+                }`}
+              >
+                {toggling ? '...' : isInactive ? 'Activate' : 'Deactivate'}
+              </button>
+              {confirmDelete ? (
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => { onDelete(account.id); setConfirmDelete(false); }}
+                    className="text-xs px-2.5 py-1 bg-brand text-white rounded-lg font-semibold hover:bg-brand-hover transition-colors"
+                  >
+                    Confirm
+                  </button>
+                  <button
+                    onClick={() => setConfirmDelete(false)}
+                    className="text-xs px-2.5 py-1 border border-gray-200 rounded-lg text-gray-500 hover:bg-gray-50 font-medium transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setConfirmDelete(true)}
+                  disabled={hasEntries}
+                  title={hasEntries ? 'Cannot delete accounts with transactions' : ''}
+                  className="text-xs text-gray-400 hover:text-brand px-2 py-1 rounded-lg hover:bg-brand/10 font-medium transition-colors shrink-0 disabled:opacity-30 disabled:hover:text-gray-400 disabled:hover:bg-transparent"
+                >
+                  Delete
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+      {editing && account.type === 'asset' && (
+        <InvestmentsSwitch checked={isValued} onChange={setIsValued} owner={account.owner} disabled={saving} />
       )}
+      {error && <p className={errorClass}>{error}</p>}
     </div>
   );
 }
@@ -219,6 +274,8 @@ export default function AccountManager() {
   const [newName, setNewName]       = useState('');
   const [newTypeId, setNewTypeId]   = useState('');
   const [newSubTypeId, setNewSubTypeId] = useState('');
+  const [newOwner, setNewOwner]     = useState('');
+  const [newIsValued, setNewIsValued] = useState(false);
   const [adding, setAdding]         = useState(false);
   const [error, setError]           = useState('');
 
@@ -233,6 +290,7 @@ export default function AccountManager() {
   }, [accountTypes, newTypeId]);
 
   const selectedAccountType = accountTypes.find((t) => String(t.id) === newTypeId);
+  const isNewAsset = selectedAccountType?.name === 'asset';
   const subTypeOptions = selectedAccountType?.sub_types ?? [];
 
   // Group accounts by type label
@@ -264,9 +322,17 @@ export default function AccountManager() {
       is_active: true,
     };
     if (newSubTypeId) payload.sub_type_id = Number(newSubTypeId);
-    await addAccount(payload);
-    setNewName('');
-    setAdding(false);
+    if (newOwner) payload.owner = newOwner;
+    if (isNewAsset && newIsValued) payload.valued_by_investments = true;
+    try {
+      await addAccount(payload);
+      setNewName('');
+      setNewIsValued(false);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setAdding(false);
+    }
   }
 
   return (
@@ -300,6 +366,14 @@ export default function AccountManager() {
               className="min-w-[130px]"
             />
           )}
+          {owners.length > 0 && (
+            <Dropdown
+              value={newOwner}
+              onChange={setNewOwner}
+              options={[{ value: '', label: 'No owner' }, ...owners.map((o) => ({ value: o, label: o }))]}
+              className="min-w-[130px]"
+            />
+          )}
           <button
             onClick={handleAdd}
             disabled={adding}
@@ -308,7 +382,10 @@ export default function AccountManager() {
             {adding ? 'Adding...' : 'Add'}
           </button>
         </div>
-        {error && <p className="text-xs text-rose-500 font-medium mt-2">{error}</p>}
+        {isNewAsset && (
+          <InvestmentsSwitch checked={newIsValued} onChange={setNewIsValued} owner={newOwner} disabled={adding} />
+        )}
+        {error && <p className={errorClass}>{error}</p>}
       </Card>
 
       {/* Grouped account cards */}

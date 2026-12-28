@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AccountManager from './AccountManager';
 import {
@@ -118,5 +118,62 @@ describe('AccountManager', () => {
 
     expect(screen.getByText('Name is required.')).toBeInTheDocument();
     expect(mockApi.createAccount).not.toHaveBeenCalled();
+  });
+
+  describe('Value from Investments', () => {
+    const refused = 'another active account of this owner is already valued by investments';
+    const refuse = () => vi.fn().mockRejectedValue(
+      Object.assign(new Error(refused), { status: 400, fields: { valued_by_investments: refused } }),
+    );
+    const theSwitch = () => screen.getByRole('switch', { name: 'Value from Investments' });
+
+    it('is sent with a new asset account and its owner, and is not there for a liability', async () => {
+      const user = userEvent.setup();
+      renderAccountManager();
+      await user.type(await screen.findByPlaceholderText('Account name'), 'Broker');
+      await user.click(screen.getByRole('button', { name: 'No owner' }));
+      await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Alice' }));
+      expect(screen.getByText(/what Alice’s investments are worth today/)).toBeInTheDocument();
+      await user.click(theSwitch());
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+      expect(mockApi.createAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Broker', owner: 'Alice', valued_by_investments: true }),
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Asset' }));
+      await user.click(screen.getByRole('option', { name: 'Liability' }));
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    });
+
+    it('is changed in the edit form of an asset account', async () => {
+      const user = userEvent.setup();
+      renderAccountManager();
+      const [asset, liability] = await screen.findAllByRole('button', { name: 'Edit' });
+      await user.click(liability);
+      expect(screen.getAllByRole('switch')).toHaveLength(1); // of the form for a new account
+      await user.click(asset);
+      const edited = screen.getAllByRole('switch')[1];
+      expect(edited).not.toBeChecked();
+      await user.click(edited);
+      await user.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+      expect(mockApi.updateAccount).toHaveBeenCalledWith(1, { valued_by_investments: true });
+    });
+
+    it('shows why the server refused it, and keeps the form open', async () => {
+      const user = userEvent.setup();
+      mockApi = createMockApi({ updateAccount: refuse(), createAccount: refuse() });
+      renderAccountManager();
+      await user.type(await screen.findByPlaceholderText('Account name'), 'Broker');
+      await user.click(theSwitch());
+      await user.click(screen.getByRole('button', { name: 'Add' }));
+      expect(await screen.findByText(refused)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText('Account name')).toHaveValue('Broker');
+
+      await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+      await user.click(screen.getAllByRole('switch')[1]);
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getAllByText(refused)).toHaveLength(2));
+      expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    });
   });
 });

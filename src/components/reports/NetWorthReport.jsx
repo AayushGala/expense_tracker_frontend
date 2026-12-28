@@ -1,5 +1,5 @@
 import {
-  Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import Card from '../common/Card';
 import LoadingSpinner from '../common/LoadingSpinner';
@@ -8,7 +8,7 @@ import HideAmountsToggle from '../common/HideAmountsToggle';
 import AccountHistory from './AccountHistory';
 import { useNetWorthHistory } from '../../hooks/useReportData';
 import { useHideAmounts } from '../../hooks/useHideAmounts';
-import { formatINR, MASKED_AMOUNT } from '../../utils/formatters';
+import { formatDate, formatINR, MASKED_AMOUNT } from '../../utils/formatters';
 import { ChangeChip, formatCompactINR, monthLabel } from './insightsUi';
 
 const MONTHS = 12;
@@ -39,7 +39,7 @@ function Stat({ label, value, chip, hidden }) {
 }
 
 export default function NetWorthReport({ owners = [] }) {
-  const { data, isLoading } = useNetWorthHistory(owners, MONTHS);
+  const { data, marketValueFrom, isLoading } = useNetWorthHistory(owners, MONTHS);
   const [hidden, toggleHidden] = useHideAmounts();
 
   if (isLoading && data.length === 0) {
@@ -50,6 +50,8 @@ export default function NetWorthReport({ owners = [] }) {
   }
 
   const chartData = data.map((d) => ({ ...d, label: monthLabel(d.month, { month: 'short' }) }));
+  // Only a step when an earlier point is shown, at the money put in.
+  const stepMonth = marketValueFrom && marketValueFrom.slice(0, 7) > data[0].month ? marketValueFrom.slice(0, 7) : null;
   const last = data[data.length - 1];
   const prev = data.length > 1 ? data[data.length - 2] : null;
   const first = data[0];
@@ -104,11 +106,17 @@ export default function NetWorthReport({ owners = [] }) {
                 tickFormatter={(v) => (hidden ? '' : formatCompactINR(v))}
               />
               <Tooltip content={<NetWorthTooltip hidden={hidden} />} />
+              {stepMonth && <ReferenceLine x={monthLabel(stepMonth, { month: 'short' })} stroke="#9ca3af" strokeDasharray="4 4" />}
               <Area type="linear" dataKey="net_worth" name="Net worth" stroke="#2cbcac" strokeWidth={2.5} fill="url(#nw-fill)" dot={{ r: 3 }} />
             </AreaChart>
           </ResponsiveContainer>
         </Card>
-        <p className="text-xs text-gray-400">Each point is the position at the end of that month; the last one is today.</p>
+        <p className="text-xs text-gray-400">
+          Each point is the position at the end of that month; the last one is today.
+          {stepMonth && (
+            <span className="mt-1 block">Investments at market value from {formatDate(marketValueFrom)}; before that, at money put in.</span>
+          )}
+        </p>
       </div>
 
       <AccountHistory owners={owners} />

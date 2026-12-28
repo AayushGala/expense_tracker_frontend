@@ -27,7 +27,7 @@ export function useGroupTrends(filters = {}, months = 12) {
 export function useNetWorthHistory(owners = [], months = 12) {
   const { params, key } = useReportParams({ owners }, { months });
   const { data, isLoading, error } = useApiResource(() => api.getNetWorthHistory(params), [key]);
-  return { data: data?.data ?? [], isLoading, error };
+  return { data: data?.data ?? [], marketValueFrom: data?.market_value_from ?? null, isLoading, error };
 }
 
 export function useCashflow(filters = {}, months = 12) {

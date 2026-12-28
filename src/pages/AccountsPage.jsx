@@ -6,11 +6,12 @@ import api from '../api/client';
 import { useOwners } from '../hooks/useOwners';
 import { useData } from '../context/DataContext';
 import { formatINR, MASKED_AMOUNT, otherBeneficiary } from '../utils/formatters';
-import { sum, ZERO } from '../utils/money';
+import { sum } from '../utils/money';
 import Card from '../components/common/Card';
 import AmountDisplay from '../components/common/AmountDisplay';
 import HideAmountsToggle from '../components/common/HideAmountsToggle';
 import Fold from '../components/common/Fold';
+import ValuationNote from '../components/common/ValuationNote';
 import EmptyState from '../components/common/EmptyState';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import Modal from '../components/common/Modal';
@@ -165,35 +166,40 @@ function AccountIcon({ type, subType }) {
   );
 }
 
-function AccountCard({ account, balance, hidden, onClick }) {
+function AccountCard({ account, worth, valuation, hidden, onClick }) {
   return (
     <Card
       onClick={() => onClick(account)}
-      className="p-4 flex items-center gap-3.5"
+      className="p-4 flex flex-col justify-center"
     >
-      <AccountIcon type={account.type} subType={account.sub_type} />
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-bold text-gray-900 truncate">{account.name}</p>
-        <div className="flex items-center gap-2 mt-1 flex-wrap">
-          <AccountTypeBadge type={account.type} subType={account.sub_type} />
-          {account.owner && (
-            <span className="inline-flex items-center rounded-lg px-2 py-0.5 text-[11px] font-semibold ring-1 bg-gray-100 text-gray-600 ring-gray-200/60">
-              {account.owner}
-            </span>
-          )}
-          {account.currency && account.currency !== 'INR' && (
-            <span className="text-[11px] text-gray-400 font-medium">{account.currency}</span>
-          )}
+      <div className="flex items-center gap-3.5">
+        <AccountIcon type={account.type} subType={account.sub_type} />
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-bold text-gray-900 truncate">{account.name}</p>
+          <div className="flex items-center gap-2 mt-1 flex-wrap">
+            <AccountTypeBadge type={account.type} subType={account.sub_type} />
+            {account.owner && (
+              <span className="inline-flex items-center rounded-lg px-2 py-0.5 text-[11px] font-semibold ring-1 bg-gray-100 text-gray-600 ring-gray-200/60">
+                {account.owner}
+              </span>
+            )}
+            {account.currency && account.currency !== 'INR' && (
+              <span className="text-[11px] text-gray-400 font-medium">{account.currency}</span>
+            )}
+          </div>
         </div>
+        <AmountDisplay
+          amount={worth}
+          variant={
+            account.type === 'asset' || account.type === 'receivable' ? 'income' : 'expense'
+          }
+          hidden={hidden}
+          className="text-base font-bold flex-shrink-0"
+        />
       </div>
-      <AmountDisplay
-        amount={balance}
-        variant={
-          account.type === 'asset' || account.type === 'receivable' ? 'income' : 'expense'
-        }
-        hidden={hidden}
-        className="text-base font-bold flex-shrink-0"
-      />
+      {valuation && (
+        <ValuationNote valuation={valuation} owner={account.owner} hidden={hidden} className="mt-3 border-t border-gray-100 pt-2.5" />
+      )}
     </Card>
   );
 }
@@ -202,7 +208,7 @@ function AccountCard({ account, balance, hidden, onClick }) {
 // AccountSection — titled group of accounts
 // ---------------------------------------------------------------------------
 
-function AccountSection({ title, accounts, getBalance, onAccountClick, balanceSummary, hidden }) {
+function AccountSection({ title, accounts, getWorth, getValuation, onAccountClick, balanceSummary, hidden }) {
   return (
     <section>
       <div className="flex items-center justify-between mb-4">
@@ -220,20 +226,21 @@ function AccountSection({ title, accounts, getBalance, onAccountClick, balanceSu
           <p className="text-sm text-gray-400">No {title.toLowerCase()} accounts yet.</p>
         </div>
       ) : (
-        <AccountGrid accounts={accounts} getBalance={getBalance} hidden={hidden} onAccountClick={onAccountClick} />
+        <AccountGrid accounts={accounts} getWorth={getWorth} getValuation={getValuation} hidden={hidden} onAccountClick={onAccountClick} />
       )}
     </section>
   );
 }
 
-function AccountGrid({ accounts, getBalance, hidden, onAccountClick }) {
+function AccountGrid({ accounts, getWorth, getValuation, hidden, onAccountClick }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
       {accounts.map((account) => (
         <AccountCard
           key={account.id}
           account={account}
-          balance={getBalance(account.id)}
+          worth={getWorth(account.id)}
+          valuation={getValuation(account.id)}
           hidden={hidden}
           onClick={onAccountClick}
         />
@@ -249,7 +256,7 @@ function AccountGrid({ accounts, getBalance, hidden, onAccountClick }) {
 export default function AccountsPage() {
   const { isLoading, dataVersion, addedAccountIds, markAccountsShown } = useData();
   const {
-    accountsByType, getAccountBalance, isUnused, hasBalances, isLoading: balancesLoading,
+    accountsByType, getAccountWorth, getValuation, isUnused, hasBalances, isLoading: balancesLoading,
   } = useAccounts();
   const { owners, ownerOptions } = useOwners();
   const [hideAmounts, toggleHideAmounts] = useHideAmounts();
@@ -288,20 +295,20 @@ export default function AccountsPage() {
     return groups;
   }, [filteredByType, isUnused, justAdded]);
 
-  // Pre-compute section totals. Balances are Decimals — the `+` operator
+  // Pre-compute section totals. Worths are Decimals — the `+` operator
   // would silently produce string concatenation (Decimal.valueOf returns a
   // string), so use the Decimal-aware sum helper.
   const assetTotal = useMemo(
-    () => sum((filteredByType.asset ?? []).map((a) => getAccountBalance(a.id) ?? ZERO)),
-    [filteredByType, getAccountBalance]
+    () => sum((filteredByType.asset ?? []).map((a) => getAccountWorth(a.id))),
+    [filteredByType, getAccountWorth]
   );
   const liabilityTotal = useMemo(
-    () => sum((filteredByType.liability ?? []).map((a) => getAccountBalance(a.id) ?? ZERO)),
-    [filteredByType, getAccountBalance]
+    () => sum((filteredByType.liability ?? []).map((a) => getAccountWorth(a.id))),
+    [filteredByType, getAccountWorth]
   );
   const receivableTotal = useMemo(
-    () => sum((filteredByType.receivable ?? []).map((a) => getAccountBalance(a.id) ?? ZERO)),
-    [filteredByType, getAccountBalance]
+    () => sum((filteredByType.receivable ?? []).map((a) => getAccountWorth(a.id))),
+    [filteredByType, getAccountWorth]
   );
 
   const sectionTotals = {
@@ -320,6 +327,7 @@ export default function AccountsPage() {
   // Server sends oldest-first (it accumulates the running balance in that
   // order); show newest first.
   const ledgerEntries = useMemo(() => [...(ledgerData?.entries ?? [])].reverse(), [ledgerData]);
+  const ledgerValuation = ledgerAccount && getValuation(ledgerAccount.id);
 
   // -------------------------------------------------------------------------
   // Handlers
@@ -408,7 +416,8 @@ export default function AccountsPage() {
                 key={key}
                 title={label}
                 accounts={used[key]}
-                getBalance={getAccountBalance}
+                getWorth={getAccountWorth}
+                getValuation={getValuation}
                 onAccountClick={handleAccountClick}
                 balanceSummary={sectionTotals[key]}
                 hidden={hideAmounts}
@@ -420,7 +429,8 @@ export default function AccountsPage() {
             <AccountSection
               title="Just added"
               accounts={added}
-              getBalance={getAccountBalance}
+              getWorth={getAccountWorth}
+              getValuation={getValuation}
               onAccountClick={handleAccountClick}
               hidden={hideAmounts}
             />
@@ -428,7 +438,7 @@ export default function AccountsPage() {
 
           {unused.length > 0 && (
             <Fold title={`Unused (${unused.length})`} text="Nothing recorded, so nothing to check">
-              <AccountGrid accounts={unused} getBalance={getAccountBalance} hidden={hideAmounts} onAccountClick={handleAccountClick} />
+              <AccountGrid accounts={unused} getWorth={getAccountWorth} getValuation={getValuation} hidden={hideAmounts} onAccountClick={handleAccountClick} />
             </Fold>
           )}
         </>
@@ -446,9 +456,11 @@ export default function AccountsPage() {
             {/* Balance summary */}
             <div className="flex items-center justify-between rounded-2xl bg-brand px-5 py-4">
               <div>
-                <p className="text-[11px] text-brand-muted font-medium uppercase tracking-wider">Current Balance</p>
+                <p className="text-[11px] text-brand-muted font-medium uppercase tracking-wider">
+                  {ledgerValuation?.value != null ? 'Current value' : 'Current Balance'}
+                </p>
                 <p className="text-2xl font-bold text-white tabular-nums mt-1">
-                  {hideAmounts ? MASKED_AMOUNT : formatINR(getAccountBalance(ledgerAccount.id).abs())}
+                  {hideAmounts ? MASKED_AMOUNT : formatINR(getAccountWorth(ledgerAccount.id).abs())}
                 </p>
               </div>
               <div className="text-right">
@@ -456,6 +468,13 @@ export default function AccountsPage() {
                 <p className="text-[11px] text-[#556d72]">{ledgerAccount.currency ?? 'INR'}</p>
               </div>
             </div>
+
+            {ledgerValuation && (
+              <div className="-mt-2 space-y-1 px-1 text-[11px] text-gray-400">
+                <ValuationNote valuation={ledgerValuation} owner={ledgerAccount.owner} hidden={hideAmounts} />
+                <p>The entries below are money put in.</p>
+              </div>
+            )}
 
             {/* Entries */}
             {ledgerLoading ? (

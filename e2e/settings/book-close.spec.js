@@ -1,14 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { resetState, getAccounts, getCategories, createExpense } from '../helpers/api.js';
+import { resetState, getAccounts, getCategories, createExpense, monthDayISO } from '../helpers/api.js';
 
 // First day of last month — safely inside the default close date
 // (last month's end) that BookCloseManager suggests.
-function lastMonthStart() {
-  const d = new Date();
-  const first = new Date(d.getFullYear(), d.getMonth() - 1, 1);
-  const tz = first.getTimezoneOffset() * 60000;
-  return new Date(first.getTime() - tz).toISOString().slice(0, 10);
-}
+const lastMonthStart = () => monthDayISO(1);
 
 test.beforeEach(async () => {
   // resetState also reopens any leftover book-closes.

@@ -3,8 +3,8 @@ import {
 } from 'recharts';
 import Card from '../common/Card';
 import { formatCompactINR } from '../reports/insightsUi';
-import { isoDay } from '../../utils/orders';
 import { priceDay, valueRange } from '../../utils/investments';
+import { isoDay } from '../../utils/today';
 
 // With more points than this a dot on each is only noise.
 const MAX_DOTS = 31;

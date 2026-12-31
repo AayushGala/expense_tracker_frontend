@@ -1,14 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { resetState, getAccounts, getCategories, createExpense, getToken } from '../helpers/api.js';
+import { resetState, getAccounts, getCategories, createExpense, getToken, monthDayISO } from '../helpers/api.js';
 
 const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 
-function monthsAgo(n, day = 2) {
-  const d = new Date();
-  const first = new Date(d.getFullYear(), d.getMonth() - n, day);
-  const tz = first.getTimezoneOffset() * 60000;
-  return new Date(first.getTime() - tz).toISOString().slice(0, 10);
-}
+const monthsAgo = (n, day = 2) => monthDayISO(n, day);
 
 test.beforeEach(async () => {
   await resetState();

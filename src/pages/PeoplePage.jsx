@@ -17,6 +17,7 @@ import { D, round2, sum } from '../utils/money';
 import {
   balanceSentence, groupByPerson, needsOwner, receivableOf, settlingAmount, SETTLE_GROUPS, SETTLE_MODES,
 } from '../utils/people';
+import { todayInIndia } from '../utils/today';
 
 // Each mode records one movement in the person's balance, server-side.
 const MODES = Object.fromEntries(SETTLE_MODES.map((m) => [m.value, m]));
@@ -29,11 +30,6 @@ const MOVEMENT_TEXT = {
   paid_for_them: (m) => `Paid for their ${m.label}`,
   write_off: () => 'Written off',
 };
-
-function todayLocal() {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-}
 
 function balanceText(balance) {
   if (balance.gt(0)) return 'owes you';
@@ -238,7 +234,7 @@ function SettleModal({ person, mode, onClose }) {
   const prefill = mode !== 'paid_for_me' && mode !== 'paid_for_them' && fullAmount.gt(0);
 
   const [amount, setAmount] = useState(prefill ? fullAmount.toString() : '');
-  const [date, setDate] = useState(todayLocal());
+  const [date, setDate] = useState(todayInIndia());
   const [accountId, setAccountId] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [owner, setOwner] = useState('');

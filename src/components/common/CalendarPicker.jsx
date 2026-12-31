@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { inIndia } from '../../utils/today';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -65,8 +66,8 @@ export default function CalendarPicker({
   const maxDate = parseDate(max);
 
   // Which month/year is being viewed in the calendar
-  const [viewYear, setViewYear] = useState(() => (selected ?? new Date()).getFullYear());
-  const [viewMonth, setViewMonth] = useState(() => (selected ?? new Date()).getMonth());
+  const [viewYear, setViewYear] = useState(() => (selected ?? inIndia()).getFullYear());
+  const [viewMonth, setViewMonth] = useState(() => (selected ?? inIndia()).getMonth());
 
   // Sync view to selected value when it changes externally
   useEffect(() => {
@@ -158,7 +159,7 @@ export default function CalendarPicker({
     weeks.push(week);
   }
 
-  const today = new Date();
+  const today = inIndia();
 
   return (
     <div ref={ref} className={`relative ${className}`}>
@@ -269,7 +270,7 @@ export default function CalendarPicker({
           <div className="flex items-center gap-1.5 mt-2 pt-2 border-t border-gray-100">
             <button
               type="button"
-              onClick={() => { selectDay(today.getDate()); setViewMonth(today.getMonth()); setViewYear(today.getFullYear()); }}
+              onClick={() => { onChange(toDateStr(today)); setOpen(false); }}
               className="flex-1 text-xs font-semibold text-accent hover:bg-accent-light rounded-lg py-1.5 transition-colors"
             >
               Today

@@ -1,10 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { resetState, getAccounts, getCategories, createExpense, saveBudget } from './helpers/api.js';
-
-const firstOfMonth = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
-};
+import { resetState, getAccounts, getCategories, createExpense, saveBudget, monthDayISO } from './helpers/api.js';
 
 test.beforeEach(resetState);
 test.afterAll(resetState);
@@ -14,7 +9,7 @@ test('categories are listed by spending, searched, and lead to their insights', 
   const categories = await getCategories();
   const id = (name) => categories.find((c) => c.name === name).id;
   const spend = (amount, name, beneficiary = 'self') => createExpense({
-    amount, notes: '', accountId, categoryId: id(name), date: firstOfMonth(), beneficiary,
+    amount, notes: '', accountId, categoryId: id(name), date: monthDayISO(), beneficiary,
   });
   await spend(700, 'Gifts');
   await spend(1200, 'Groceries');

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
-  resetState, getAccounts, getCategories, createExpense, getToken,
+  resetState, getAccounts, getCategories, createExpense, getToken, todayISO,
 } from '../helpers/api.js';
 
 const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
@@ -27,7 +27,7 @@ test('filter state survives a full page reload', async ({ page }) => {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      type: 'income', date: new Date().toISOString().slice(0, 10), amount: '5000',
+      type: 'income', date: todayISO(), amount: '5000',
       to_account_id: hdfc.id, category_id: salary.id, notes: incNote,
     }),
   });
@@ -35,7 +35,7 @@ test('filter state survives a full page reload', async ({ page }) => {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      type: 'transfer', date: new Date().toISOString().slice(0, 10), amount: '500',
+      type: 'transfer', date: todayISO(), amount: '500',
       from_account_id: hdfc.id, to_account_id: cash.id, notes: xferNote,
     }),
   });

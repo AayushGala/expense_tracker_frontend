@@ -3,6 +3,7 @@ import Card from '../common/Card';
 import Modal from '../common/Modal';
 import TransactionDetail from '../transactions/TransactionDetail';
 import { formatDate, formatINR } from '../../utils/formatters';
+import { todayInIndia } from '../../utils/today';
 
 // Shared pieces for Month in Review and the category drill-down.
 
@@ -34,8 +35,7 @@ export function shiftMonth(key, delta) {
 export const PACE_MIN_DAY = 7;
 
 export function currentMonthKey() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  return todayInIndia().slice(0, 7);
 }
 
 /** `key` from the URL; the current month when it is none, or one to come. */

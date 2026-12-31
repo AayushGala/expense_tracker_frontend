@@ -1,3 +1,5 @@
+import { todayInIndia } from '../../utils/today';
+
 export const TRANSACTION_TYPES = [
   'expense',
   'income',
@@ -71,10 +73,6 @@ export const FIELD_DEFAULTS = {
   gold_grams: '',
 };
 
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 // Single-account types (expense has only from, income has only to) promote
 // their value into the new type's available slot. Dual-account types keep
 // both. Anything that doesn't fit is dropped.
@@ -133,7 +131,7 @@ export function makeInitialState({ type = 'expense', date, initialValues } = {})
     submitting: false,
     values: {
       ...FIELD_DEFAULTS,
-      date: date ?? todayIso(),
+      date: date ?? todayInIndia(),
       ...(initialValues ?? {}),
     },
     errors: {},
@@ -172,7 +170,7 @@ export function transactionFormReducer(state, action) {
       return {
         ...state,
         type: newType,
-        values: { ...FIELD_DEFAULTS, date: todayIso(), ...newValues },
+        values: { ...FIELD_DEFAULTS, date: todayInIndia(), ...newValues },
         errors: {},
       };
     }

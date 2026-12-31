@@ -1,5 +1,6 @@
-import { isoDay, shortDay } from './orders';
+import { shortDay } from './orders';
 import { D, sum, toNumber, ZERO } from './money';
+import { inIndia, isoDay } from './today';
 
 // Holdings, their returns, what was sold, their history and what is wrong
 // with them, from /api/investments. `cost_pending` and `cost_pending_units`
@@ -14,7 +15,7 @@ export const formatUnits = (units) => unitsFormatter.format(toNumber(units));
 export const formatUSD = (amount) => dollarFormatter.format(toNumber(amount));
 
 /** "24 Dec", with the year when it is another one: "31 Dec 2025" */
-export function priceDay(day, today = new Date()) {
+export function priceDay(day, today = inIndia()) {
   const year = day.slice(0, 4);
   return year === String(today.getFullYear()) ? shortDay(day) : fullDay(day);
 }
@@ -55,9 +56,6 @@ export const isGold = (h) => h.kind === 'gold';
 
 /** "5 g" of gold, else the units. */
 export const formatQuantity = (h) => (isGold(h) ? `${formatUnits(h.units)} g` : formatUnits(h.units));
-
-/** The date in India, wherever the browser is: the server takes no later one. */
-export const todayInIndia = (now = new Date()) => now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
 // ---- returns ----
 
@@ -107,7 +105,7 @@ const NO_YEARLY_RETURN = 'No yearly return can be worked out from these dates an
 const isBoughtToday = (h, today) => h.first_bought != null && h.first_bought >= isoDay(today);
 
 /** Why a holding has no return; '' when it has one. */
-export function noReturnReason(h, mode, sourceless, today = new Date()) {
+export function noReturnReason(h, mode, sourceless, today = inIndia()) {
   if (returnOf(h, mode) != null) return '';
   const known = noValueReason(h, sourceless) || noCostReason(h);
   if (known) return known;
@@ -118,7 +116,7 @@ export function noReturnReason(h, mode, sourceless, today = new Date()) {
 }
 
 /** The same for what `performance` gives. */
-export function noTotalReturnReason(total, mode, today = new Date()) {
+export function noTotalReturnReason(total, mode, today = inIndia()) {
   if (returnOf(total, mode) != null) return '';
   if (total.value == null) return 'There are no prices yet';
   if (total.gain == null) return 'What was paid is not known yet';
@@ -148,7 +146,7 @@ export function soldOf(owners, owner = null) {
 const daysFrom = (from, to) => Math.round((new Date(`${to}T00:00:00`) - new Date(`${from}T00:00:00`)) / 86400000);
 
 /** How many days ago something was bought. */
-export const daysHeld = (firstBought, today = new Date()) => daysFrom(firstBought, isoDay(today));
+export const daysHeld = (firstBought, today = inIndia()) => daysFrom(firstBought, isoDay(today));
 
 /** Why something that was sold has no return; '' when it has one. */
 export function noSoldReturnReason(s, mode) {

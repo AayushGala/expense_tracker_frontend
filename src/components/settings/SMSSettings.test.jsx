@@ -89,7 +89,7 @@ describe('SMSSettings', () => {
   it('shows when the mail model was last trained and what became of it', async () => {
     mockApi.getStatus.mockResolvedValue({
       ...jobs, messages: {}, problems: [],
-      training: { last_run: '2025-12-20T20:30:00', result: 'rejected', message: '29 of 32 right, was 31' },
+      training: { last_run: '2025-12-20T20:30:00+05:30', result: 'rejected', message: '29 of 32 right, was 31' },
     });
     renderSMSSettings();
 

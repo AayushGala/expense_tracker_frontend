@@ -7,9 +7,8 @@ import {
   getCategories,
   createExpense,
   listTransactions,
+  todayISO,
 } from '../helpers/api.js';
-
-const today = () => new Date().toISOString().slice(0, 10);
 
 // A parsed-but-unconfirmed SMS, ready for the review card.
 async function seedParsedSMS({ amount, accountId, categoryId, body, sender = 'AD-HDFCBK' }) {
@@ -25,7 +24,7 @@ async function seedParsedSMS({ amount, accountId, categoryId, body, sender = 'AD
     parsed_type: 'expense',
     parsed_account_id: accountId,
     parsed_category_id: categoryId,
-    parsed_date: today(),
+    parsed_date: todayISO(),
   });
   return sms;
 }
@@ -59,7 +58,7 @@ test('possible-duplicate banner links the SMS instead of creating a twin', async
   // The purchase already exists (confirmed from the other bank's SMS).
   await createExpense({
     amount: 649, accountId: hdfc.id, categoryId: groceries.id,
-    date: today(), notes: 'original purchase',
+    date: todayISO(), notes: 'original purchase',
   });
   const body = `e2e dupe ${Date.now()}: Rs 649 spent on card`;
   await seedParsedSMS({ amount: 649, accountId: otherAccount.id, categoryId: groceries.id, body });

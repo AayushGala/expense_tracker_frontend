@@ -5,8 +5,8 @@ import CompositionFix from './CompositionFix';
 import { useToast } from '../../context/ToastContext';
 import { errorClass, inputClass } from '../../utils/formStyles';
 import { formatUnits, mailKind, priceDay } from '../../utils/investments';
-import { isoDay } from '../../utils/orders';
 import { readMailAgain } from '../../utils/readMailAgain';
+import { dayInIndia } from '../../utils/today';
 
 /** What `attention` found, and what a person can do about it. */
 export default function NeedsAttention({ found, showOwner, hidden, onChanged }) {
@@ -46,7 +46,7 @@ export default function NeedsAttention({ found, showOwner, hidden, onChanged }) 
             <Part title="Mails that are not read" text="What they say is missing on this page.">
               {mails.map((m) => (
                 <Line key={m.message_id} title={m.subject || mailKind(m.kind)}>
-                  {whose(m.owner)}{mailKind(m.kind)} of {priceDay(isoDay(new Date(m.received_at)))}
+                  {whose(m.owner)}{mailKind(m.kind)} of {priceDay(dayInIndia(m.received_at))}
                   {m.state === 'waiting' ? ' · waiting, tried again by itself' : ' · could not be read'}
                   {m.reason && <span className="block break-words text-gray-400">{m.reason}</span>}
                   {m.state === 'unreadable' && <TryAgain mail={m} onDone={onChanged} />}

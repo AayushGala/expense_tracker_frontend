@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   attention, commonPriceDate, formatQuantity, formatUnits, gainColor, GROUPS, holdingsOf, nextSort, noCostReason, noReturnReason,
   noSoldReturnReason, noTotalReturnReason, noValueReason, ownerLabel, performance, priceDay, returnOf, signedMoney, signedPercent,
-  soldOf, sortRows, todayInIndia, tradeWords, valueHistory, valueRange,
+  soldOf, sortRows, tradeWords, valueHistory, valueRange,
 } from './investments';
 
 const holding = (values) => ({
@@ -284,10 +284,6 @@ describe('attention', () => {
 
 describe('gold', () => {
   const gold = { isin: 'GOLD-24K', name: 'Gold (24 karat)', kind: 'gold', units: '2.5', price: null, yahoo_symbol: '', nse_symbol: '', owner: '' };
-
-  it('counts by the day in India', () => {
-    expect(todayInIndia(new Date('2026-12-27T19:00:00Z'))).toBe('2026-12-28');
-  });
 
   it('is in grams', () => {
     expect(formatQuantity(gold)).toBe('2.5 g');

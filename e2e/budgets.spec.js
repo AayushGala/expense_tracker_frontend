@@ -1,19 +1,13 @@
 import { test, expect } from '@playwright/test';
 import {
-  resetState, getAccounts, getCategories, createExpense, saveBudget, getBudgets,
+  resetState, getAccounts, getCategories, createExpense, saveBudget, getBudgets, monthDayISO,
 } from './helpers/api.js';
 import { pickFromDropdown } from './helpers/ui.js';
-
-const day = (monthsAgo = 0) => {
-  const d = new Date();
-  const first = new Date(d.getFullYear(), d.getMonth() - monthsAgo, 1);
-  return `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}-01`;
-};
 
 let accountId, groceries, dining, food, gifts;
 
 const spend = (amount, category, { monthsAgo = 0, beneficiary = 'self' } = {}) => createExpense({
-  amount, notes: '', accountId, categoryId: category.id, date: day(monthsAgo), beneficiary,
+  amount, notes: '', accountId, categoryId: category.id, date: monthDayISO(monthsAgo), beneficiary,
 });
 
 test.beforeAll(async () => {

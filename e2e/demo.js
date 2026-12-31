@@ -14,10 +14,10 @@ import {
   resetState, getToken, getAccounts, getCategories, createAccount, createExpense, createSplitExpense,
   saveBudget, setOwners, postSMS, fakeParse,
 } from './helpers/api.js';
+import { dayInIndia, inIndia, isoDay } from '../src/utils/today.js';
 
 const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
-const now = new Date();
-const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+const now = inIndia();
 
 async function post(path, body) {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -54,7 +54,7 @@ const EVERY_MONTH = [
 const salary = categories.find((c) => c.name === 'Salary');
 for (let back = 0; back <= 7; back += 1) {
   await post('/api/transactions', {
-    type: 'income', date: iso(new Date(now.getFullYear(), now.getMonth() - back, 1)), amount: '95000',
+    type: 'income', date: isoDay(new Date(now.getFullYear(), now.getMonth() - back, 1)), amount: '95000',
     to_account_id: bank.id, category_id: salary.id, notes: 'Salary',
   });
   for (const [name, amount, day, paidFrom, beneficiary = 'self'] of EVERY_MONTH) {
@@ -62,21 +62,21 @@ for (let back = 0; back <= 7; back += 1) {
     // Not the same every month.
     const varied = name === 'Rent' ? amount : Math.round(amount * (1 + ((back * 7 + day) % 5) / 20));
     if (date <= now) {
-      await createExpense({ amount: varied, notes: '', accountId: paidFrom.id, categoryId: id(name), date: iso(date), beneficiary });
+      await createExpense({ amount: varied, notes: '', accountId: paidFrom.id, categoryId: id(name), date: isoDay(date), beneficiary });
     }
   }
 }
 await createExpense({
   amount: 28500, notes: 'Health cover', accountId: bank.id, categoryId: id('Insurance'), beneficiary: 'self',
-  date: iso(new Date(now.getFullYear(), now.getMonth() - 4, 20)),
+  date: isoDay(new Date(now.getFullYear(), now.getMonth() - 4, 20)),
 });
 await createSplitExpense({
   totalAmount: '3000', myShare: '1000', accountId: bank.id, categoryId: id('Movies'), receivableAccountId: ravisDues.id,
-  shares: [{ person_name: 'Meera', amount: '2000' }], notes: 'Film night', date: iso(new Date(now.getFullYear(), now.getMonth(), 1)),
+  shares: [{ person_name: 'Meera', amount: '2000' }], notes: 'Film night', date: isoDay(new Date(now.getFullYear(), now.getMonth(), 1)),
 });
 
 if (!process.argv.includes('--no-budgets')) {
-  const from = iso(new Date(now.getFullYear(), now.getMonth() - 2, 1)).slice(0, 7);
+  const from = isoDay(new Date(now.getFullYear(), now.getMonth() - 2, 1)).slice(0, 7);
   for (const [name, limit, period] of [
     ['Food & Drink', 16000], ['Groceries', 11000], ['Ordering In', 2500], ['Transport', 5000], ['Shopping', 4000],
     ['Insurance', 40000, 'year'],
@@ -89,13 +89,13 @@ for (let i = 0; i < 70; i += 1) {
   const { id: message } = await postSMS({
     sender: i % 2 ? 'alerts@axisbank.example' : 'alerts@hsbc.example',
     body: `Dear Customer, INR ${amount}.00 was spent at Shop ${i + 1} on your card.`,
-    receivedAt: new Date(now.getTime() - i * 5 * 3_600_000).toISOString(),
+    receivedAt: new Date(Date.now() - i * 5 * 3_600_000).toISOString(),
   });
   await fakeParse(message, {
     source: 'email', owner: i % 2 ? 'Ravi' : 'Asha', status: STATUSES[i % 5], parsed_type: 'expense', parsed_direction: 'debit',
-    parsed_amount: String(amount), parsed_date: iso(new Date(now.getTime() - i * 5 * 3_600_000)),
+    parsed_amount: String(amount), parsed_date: dayInIndia(Date.now() - i * 5 * 3_600_000),
     parsed_account_id: (i % 2 ? bank : card).id, parse_note: i % 5 === 2 ? 'Not a transaction: an offer' : '',
   });
 }
-await postSMS({ sender: 'AD-HDFCBK', body: 'Rs 500 debited from XX1234', receivedAt: now.toISOString() });
+await postSMS({ sender: 'AD-HDFCBK', body: 'Rs 500 debited from XX1234', receivedAt: new Date().toISOString() });
 console.log('Ready: sign in with e2e_password_123.');

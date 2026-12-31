@@ -1,5 +1,6 @@
 import { D } from './money';
 import { formatINR, transactionTitle, transactionTypeLabel } from './formatters';
+import { dayInIndia, inIndia, isoDay } from './today';
 
 // An app's order mail says what was bought, the bank's message which account
 // paid. The tracker joins the two into one transaction. The payment is the
@@ -70,15 +71,13 @@ export const orderName = (order) =>
 /** The app, unless orderName says it already. */
 export const orderPlace = (order) => (same(order.platform, orderName(order)) ? '' : (order.platform ?? '').trim());
 
-const pad = (n) => String(n).padStart(2, '0');
-export const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const asDate = (day) => new Date(`${day}T00:00:00`);
 
 /** "10 Dec" */
 export const shortDay = (day) => asDate(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 /** "Today, 22 Dec", "Yesterday, 21 Dec", "Sat, 19 Dec", "5 Dec 2025" */
-export function dayLabel(day, today = new Date()) {
+export function dayLabel(day, today = inIndia()) {
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
   if (day === isoDay(today)) return `Today, ${shortDay(day)}`;
@@ -88,16 +87,18 @@ export function dayLabel(day, today = new Date()) {
   return `${date.toLocaleDateString('en-GB', { weekday: 'short' })}, ${shortDay(day)}`;
 }
 
+const clock = (at) => [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+
 /** "Today 12:42", "19 Dec 12:42" */
-export function momentLabel(receivedAt, today = new Date()) {
-  const at = new Date(receivedAt);
+export function momentLabel(receivedAt, today = inIndia()) {
+  const at = inIndia(receivedAt);
   if (!receivedAt || Number.isNaN(at.getTime())) return '';
   const day = isoDay(at);
-  return `${day === isoDay(today) ? 'Today' : shortDay(day)} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  return `${day === isoDay(today) ? 'Today' : shortDay(day)} ${clock(at)}`;
 }
 
 const messageDay = (message) =>
-  message.parsed_date ?? (message.received_at ? isoDay(new Date(message.received_at)) : null);
+  message.parsed_date ?? (message.received_at ? dayInIndia(message.received_at) : null);
 
 const daysBetween = (a, b) => (a && b ? Math.abs(Math.round((asDate(a) - asDate(b)) / 86400000)) : null);
 
@@ -188,8 +189,8 @@ export function accountWords(payment) {
 }
 
 /** "Today 12:42", or without a message of the bank's the day alone. */
-export function paymentMoment(payment, today = new Date()) {
-  if (payment.told && isoDay(new Date(payment.told)) === payment.day) return momentLabel(payment.told, today);
+export function paymentMoment(payment, today = inIndia()) {
+  if (payment.told && dayInIndia(payment.told) === payment.day) return momentLabel(payment.told, today);
   return payment.day ? dayLabel(payment.day, today) : '';
 }
 
@@ -277,7 +278,7 @@ export function matchesPick(pick, typed) {
 }
 
 /** A payment for `order`. */
-export function pickPayment(payment, order, today = new Date()) {
+export function pickPayment(payment, order, today = inIndia()) {
   const total = order.parsed_amount;
   const isFar = isFarApart(total, payment.amount);
   const apart = isFar
@@ -319,7 +320,7 @@ export function paymentWords(payment) {
 }
 
 /** An order for transaction `txn`, from GET /api/transactions/{id}/orders. */
-export function pickOrder(order, txn, today = new Date()) {
+export function pickOrder(order, txn, today = inIndia()) {
   const total = order.parsed_amount;
   const day = messageDay(order);
   const name = orderName(order);
@@ -352,7 +353,7 @@ export function pickOrder(order, txn, today = new Date()) {
     title: name,
     amount: total != null ? D(total) : null,
     day,
-    moment: order.received_at && isoDay(new Date(order.received_at)) === day
+    moment: order.received_at && dayInIndia(order.received_at) === day
       ? momentLabel(order.received_at, today) : (day ? dayLabel(day, today) : ''),
     about: [orderPlace(order), order.owner ? `${order.owner}’s order` : ''].filter(Boolean),
     apart: order.amount_apart ?? null,
@@ -365,7 +366,7 @@ export function pickOrder(order, txn, today = new Date()) {
 }
 
 /** The orders that `txn` can be given, in two groups; empty when there is none at all. */
-export function orderGroups(orders, txn, today = new Date()) {
+export function orderGroups(orders, txn, today = inIndia()) {
   const picks = orders.filter((o) => o.linked_to?.id !== txn.id).map((o) => pickOrder(o, txn, today));
   if (picks.length === 0) return [];
   const linked = picks.filter((p) => p.value.linked_to);
@@ -379,7 +380,7 @@ export function orderGroups(orders, txn, today = new Date()) {
  * Up to three picks of about the same week and nearly the same amount as the
  * other half, then all others under their day, newest first.
  */
-export function pickSections(amount, picks, today = new Date()) {
+export function pickSections(amount, picks, today = inIndia()) {
   const near = amount == null ? [] : picks
     .filter((p) => p.amount != null && p.apart != null && p.daysApart != null && p.daysApart <= 7 && !isFarApart(amount, p.amount))
     .sort((a, b) => D(a.apart).comparedTo(D(b.apart)) || a.daysApart - b.daysApart)

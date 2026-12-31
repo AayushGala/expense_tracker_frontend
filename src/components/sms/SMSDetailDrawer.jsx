@@ -21,6 +21,7 @@ import { formatUnits } from '../../utils/investments';
 import { isOrder } from '../../utils/orders';
 import { sourceLabel } from '../../utils/sms';
 import { D, round2 } from '../../utils/money';
+import { todayInIndia } from '../../utils/today';
 
 const PREDEFINED_BENEFICIARIES = ['self', 'family'];
 
@@ -57,13 +58,12 @@ function deriveBeneficiaryFields(raw) {
 }
 
 function initialStateFromSms(sms) {
-  const today = new Date().toISOString().slice(0, 10);
   const type = resolveInitialType(sms);
   return {
     values: {
       type,
       amount: sms?.parsed_amount ?? '',
-      date: sms?.parsed_date ?? today,
+      date: sms?.parsed_date ?? todayInIndia(),
       from_account_id: String(sms?.parsed_account_id ?? ''),
       // Money in lands in the parsed account unless a destination was named.
       to_account_id: String(sms?.parsed_to_account_id ?? (type === 'income' ? sms?.parsed_account_id ?? '' : '')),

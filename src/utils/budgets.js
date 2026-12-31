@@ -1,5 +1,6 @@
 import { D, Decimal } from './money';
 import { formatWholeINR } from './formatters';
+import { inIndia } from './today';
 
 // Budgets in words and in the order they are shown, as in the phone app. The
 // server counts what was spent (for self only) and what is left; nothing here
@@ -31,7 +32,7 @@ export function percentWords(percent) {
 }
 
 /** "9 days to go", for the days after today. */
-export function daysToGo(today = new Date()) {
+export function daysToGo(today = inIndia()) {
   const left = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate() - today.getDate();
   if (left === 0) return 'Last day';
   return left === 1 ? '1 day to go' : `${left} days to go`;

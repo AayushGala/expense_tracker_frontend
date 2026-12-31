@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { resetState, getAccounts, getCategories, getToken } from '../helpers/api.js';
+import { resetState, getAccounts, getCategories, getToken, todayISO } from '../helpers/api.js';
 
 const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 
@@ -12,7 +12,7 @@ async function createExpense(token, { amount, notes, accountId, categoryId }) {
     },
     body: JSON.stringify({
       type: 'expense',
-      date: new Date().toISOString().slice(0, 10),
+      date: todayISO(),
       amount,
       from_account_id: accountId,
       category_id: categoryId,

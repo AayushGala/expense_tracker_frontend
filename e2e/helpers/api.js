@@ -9,6 +9,7 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import { resolve } from 'node:path';
+import { dayInIndia, inIndia, isoDay } from '../../src/utils/today.js';
 
 const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 const PASSWORD = process.env.E2E_PASSWORD || 'e2e_password_123';
@@ -314,12 +315,13 @@ export async function deleteAllBackups() {
   return getJSON('/api/backups');
 }
 
-// The local date, as the app and the backend count days; the UTC date is still
-// yesterday until 05:30 in India.
-export const todayISO = (daysAgo = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+// The date in India, as the app and the backend count days, in whatever zone the suite runs.
+export const todayISO = (daysAgo = 0) => dayInIndia(Date.now() - daysAgo * 86_400_000);
+
+// A day of this month in India, or of the one `monthsAgo`.
+export const monthDayISO = (monthsAgo = 0, day = 1) => {
+  const today = inIndia();
+  return isoDay(new Date(today.getFullYear(), today.getMonth() - monthsAgo, day));
 };
 
 export async function createExpense({

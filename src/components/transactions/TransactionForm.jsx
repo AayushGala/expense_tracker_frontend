@@ -24,6 +24,7 @@ import { isDateClosed } from '../../utils/bookClose';
 import { makePersonId } from './PeopleList';
 import { joinTags, splitTags } from '../../utils/tags';
 import { takesOrder } from '../../utils/orders';
+import { todayInIndia } from '../../utils/today';
 import TransactionOrder from '../orders/TransactionOrder';
 
 const PREDEFINED_BENEFICIARIES = ['self', 'family'];
@@ -293,7 +294,7 @@ export default function TransactionForm() {
 
     return {
       type: 'income',
-      date: new Date().toISOString().slice(0, 10),
+      date: todayInIndia(),
       amount: creditEntry?.amount ?? '',
       to_account_id: creditEntry?.account_id ?? '',
       owner: refundDetail.owner || (creditEntry?.account_id ? getAccountOwner(creditEntry.account_id) : ''),
@@ -324,7 +325,7 @@ export default function TransactionForm() {
       (fromSms.parsed_direction === 'credit' ? 'income' : 'expense');
     const base = {
       type: txnType,
-      date: fromSms.parsed_date ?? new Date().toISOString().slice(0, 10),
+      date: fromSms.parsed_date ?? todayInIndia(),
       amount: fromSms.parsed_amount ?? '',
       category_id: fromSms.parsed_category_id ?? '',
       beneficiary: '',

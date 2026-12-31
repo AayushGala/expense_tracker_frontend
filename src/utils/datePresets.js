@@ -1,3 +1,5 @@
+import { inIndia } from './today';
+
 // ---------------------------------------------------------------------------
 // Date range preset helpers
 // ---------------------------------------------------------------------------
@@ -11,14 +13,14 @@ export function toDateStr(date) {
 }
 
 /** Returns { dateFrom, dateTo } for the current calendar month. */
-export function getThisMonthRange(today = new Date()) {
+export function getThisMonthRange(today = inIndia()) {
   const first = new Date(today.getFullYear(), today.getMonth(), 1);
   const last = new Date(today.getFullYear(), today.getMonth() + 1, 0);
   return { dateFrom: toDateStr(first), dateTo: toDateStr(last) };
 }
 
 /** Returns { dateFrom, dateTo } for the previous calendar month. */
-export function getPreviousMonthRange(today = new Date()) {
+export function getPreviousMonthRange(today = inIndia()) {
   const first = new Date(today.getFullYear(), today.getMonth() - 1, 1);
   const last = new Date(today.getFullYear(), today.getMonth(), 0);
   return { dateFrom: toDateStr(first), dateTo: toDateStr(last) };
@@ -28,7 +30,7 @@ export function getPreviousMonthRange(today = new Date()) {
  * Returns { dateFrom, dateTo } spanning n months ending with the current month.
  * e.g. n=3 on Apr 18, 2026 → Feb 1, 2026 to Apr 30, 2026.
  */
-export function getLastNMonthsRange(n, today = new Date()) {
+export function getLastNMonthsRange(n, today = inIndia()) {
   const start = new Date(today.getFullYear(), today.getMonth() - (n - 1), 1);
   const end = new Date(today.getFullYear(), today.getMonth() + 1, 0);
   return { dateFrom: toDateStr(start), dateTo: toDateStr(end) };
@@ -38,7 +40,7 @@ export function getLastNMonthsRange(n, today = new Date()) {
  * Returns { dateFrom, dateTo } for the current Indian financial year (Apr 1 → Mar 31).
  * Jan/Feb/Mar belong to the FY that started the previous April.
  */
-export function getFinancialYearRange(today = new Date()) {
+export function getFinancialYearRange(today = inIndia()) {
   const y = today.getFullYear();
   const m = today.getMonth(); // 0-indexed
   const fyStartYear = m >= 3 ? y : y - 1; // Apr (index 3) starts new FY
@@ -64,7 +66,7 @@ export const DATE_PRESETS = [
  * Returns the preset key matching the given date range, or 'custom' if none matches.
  * Empty dateFrom + empty dateTo returns 'all'.
  */
-export function detectPreset(dateFrom, dateTo, today = new Date()) {
+export function detectPreset(dateFrom, dateTo, today = inIndia()) {
   if (!dateFrom && !dateTo) return 'all';
 
   const matches = (a, b) => a.dateFrom === b.dateFrom && a.dateTo === b.dateTo;

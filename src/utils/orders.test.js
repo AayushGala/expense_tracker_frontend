@@ -7,7 +7,7 @@ import {
 } from './orders';
 
 const TODAY = new Date(2026, 11, 12, 18, 0);
-const at = (day, hour = 12) => new Date(2026, 11, day, hour, 49).toISOString();
+const at = (day, hour = 12) => new Date(`2026-12-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:49:00+05:30`).toISOString();
 
 const order = (over = {}) => ({
   id: 1, status: 'parsed', order_state: 'unpaid', merchant: 'Swiggy', platform: 'Swiggy', sender: 'noreply@swiggy.in',

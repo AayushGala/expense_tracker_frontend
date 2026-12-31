@@ -13,7 +13,7 @@ import { ToastProvider } from '../context/ToastContext';
 import InvestmentsPage from './InvestmentsPage';
 import SoldHoldingsPage from './SoldHoldingsPage';
 import { __resetHideAmountsForTests } from '../hooks/useHideAmounts';
-import { todayInIndia } from '../utils/investments';
+import { todayInIndia } from '../utils/today';
 
 const FUND = {
   isin: 'INF000X01AA3', name: 'Sample Fund', symbol: '', kind: 'fund', currency: 'INR', units: '100', cost: null, average_price: null,

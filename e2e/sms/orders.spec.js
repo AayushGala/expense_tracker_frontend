@@ -1,18 +1,13 @@
 import { test, expect } from '@playwright/test';
 import {
   resetState, postSMS, fakeParse, getMessage, getTransaction, getCategories,
-  createExpense, createAccount, deleteAccount, listTransactions,
+  createExpense, createAccount, deleteAccount, listTransactions, todayISO,
 } from '../helpers/api.js';
 import { pickFromDropdown } from '../helpers/ui.js';
 
 // Orders of apps and the payments they belong to. The server matches them by
 // itself after every change, by owner, amount and day, so the seeds set
 // amounts that lead to the state each test is about.
-
-const day = (daysAgo = 0) => {
-  const d = new Date(Date.now() - daysAgo * 86_400_000);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-};
 
 let asha, ravi, ordering, groceries;
 
@@ -25,7 +20,7 @@ async function seedOrder({ name, amount, category = ordering, owner = 'Asha', da
   });
   return fakeParse(id, {
     source: 'email', owner, status: 'held', order_state: 'waiting',
-    parsed_type: 'expense', parsed_direction: 'debit', parsed_amount: amount, parsed_date: day(daysAgo),
+    parsed_type: 'expense', parsed_direction: 'debit', parsed_amount: amount, parsed_date: todayISO(daysAgo),
     parsed_category_id: category.id, parse_confidence: 'high',
     parsed_raw: JSON.stringify({ order: true, merchant: name, platform: name }),
   });
@@ -37,14 +32,14 @@ async function seedPaymentInReview({ merchant, amount, account }) {
   });
   return fakeParse(id, {
     source: 'email', owner: account.owner, status: 'parsed',
-    parsed_type: 'expense', parsed_direction: 'debit', parsed_amount: amount, parsed_date: day(),
+    parsed_type: 'expense', parsed_direction: 'debit', parsed_amount: amount, parsed_date: todayISO(),
     parsed_account_id: account.id, parse_confidence: 'low', parse_note: 'Check: no category',
     parsed_raw: JSON.stringify({ merchant, platform: '' }),
   });
 }
 
 const pay = (amount, account, { daysAgo = 0, notes = '', category = groceries } = {}) => createExpense({
-  amount, notes, accountId: account.id, categoryId: category.id, date: day(daysAgo), beneficiary: 'self',
+  amount, notes, accountId: account.id, categoryId: category.id, date: todayISO(daysAgo), beneficiary: 'self',
 });
 
 test.beforeAll(async () => {

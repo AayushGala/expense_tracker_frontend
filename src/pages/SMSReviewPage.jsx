@@ -443,7 +443,7 @@ function ReviewCard({ sms, onSmsUpdated, onIgnored, onOrderRemoved }) {
         <div className="min-w-0">
           <p className="text-sm font-bold text-gray-800 truncate">{sms.sender}</p>
           <p className="text-xs text-gray-400">
-            {new Date(sms.received_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+            {new Date(sms.received_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}
             {[sms.owner, sourceLabel(sms.source)].filter(Boolean).map((part) => ` · ${part}`).join('')}
           </p>
         </div>

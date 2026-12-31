@@ -9,6 +9,7 @@ import {
 } from '../../utils/orders';
 import LoadingSpinner from '../common/LoadingSpinner';
 import Modal from '../common/Modal';
+import { inIndia, isoDay } from '../../utils/today';
 
 function PickLine({ pick, isClosest, onPick }) {
   // The others stand under their day, and that they are apart goes without saying.
@@ -156,9 +157,9 @@ const PICK_DAYS = 45;
 
 /** The spending of the weeks around `order`, also what is still in review, to join it with one that it did not find by itself. */
 async function paymentsFor(order) {
-  const from = new Date(order.received_at);
+  const from = inIndia(order.received_at);
   from.setDate(from.getDate() - PICK_DAYS);
-  const spending = new URLSearchParams({ date_from: from.toISOString().slice(0, 10), page_size: '200' });
+  const spending = new URLSearchParams({ date_from: isoDay(from), page_size: '200' });
   spending.append('type', 'expense');
   spending.append('type', 'split_expense');
   const [transactions, inReview] = await Promise.all([

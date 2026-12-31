@@ -1,4 +1,5 @@
-import { dayLabel, isoDay } from './orders';
+import { dayLabel } from './orders';
+import { inIndia, isoDay } from './today';
 
 /**
  * `transaction_id` is the source of truth for "is this SMS linked to a
@@ -44,10 +45,10 @@ export function statusLabel(status, message) {
 }
 
 /** Messages under the day they came, in the order they are in: [{ day, label, messages }]. */
-export function messageDays(messages, today = new Date()) {
+export function messageDays(messages, today = inIndia()) {
   const days = [];
   for (const message of messages) {
-    const at = new Date(message.received_at);
+    const at = inIndia(message.received_at);
     const day = message.received_at && !Number.isNaN(at.getTime()) ? isoDay(at) : '';
     if (days.at(-1)?.day !== day) days.push({ day, label: day ? dayLabel(day, today) : 'No date', messages: [] });
     days.at(-1).messages.push(message);
@@ -57,7 +58,7 @@ export function messageDays(messages, today = new Date()) {
 
 /** "12:42" */
 export function timeLabel(receivedAt) {
-  const at = new Date(receivedAt);
+  const at = inIndia(receivedAt);
   if (!receivedAt || Number.isNaN(at.getTime())) return '';
   return at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 }

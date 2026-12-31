@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
-  resetState, getAccounts, getCategories, createExpense, getToken,
+  resetState, getAccounts, getCategories, createExpense, getToken, todayISO,
 } from '../helpers/api.js';
 
 const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
@@ -51,7 +51,7 @@ test('?types=income URL filter shows only income rows', async ({ page }) => {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      type: 'income', date: new Date().toISOString().slice(0, 10), amount: '50000',
+      type: 'income', date: todayISO(), amount: '50000',
       to_account_id: hdfc.id, category_id: salary.id, notes: incomeNote,
     }),
   });

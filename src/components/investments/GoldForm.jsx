@@ -5,7 +5,7 @@ import DateField from '../forms/DateField';
 import GramsField from '../forms/GramsField';
 import { useToast } from '../../context/ToastContext';
 import { errorClass } from '../../utils/formStyles';
-import { todayInIndia } from '../../utils/investments';
+import { todayInIndia } from '../../utils/today';
 
 /** Enters one purchase of gold that has no payment. The server says what is wrong with it. */
 export default function GoldForm({ onSaved }) {

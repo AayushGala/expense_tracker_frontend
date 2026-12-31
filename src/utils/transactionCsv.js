@@ -1,3 +1,5 @@
+import { inIndia, isoDay } from './today';
+
 // ---------------------------------------------------------------------------
 // CSV export helpers for transactions.
 // Used by the Settings → Data Export card and the Transactions page download.
@@ -50,9 +52,10 @@ export function downloadBlob(blob, filename) {
   URL.revokeObjectURL(url);
 }
 
-/** Returns a filename-safe timestamp like 2026-05-09T21-45-12. */
-export function csvTimestamp(date = new Date()) {
-  return date.toISOString().replace(/[:.]/g, '-').slice(0, 19);
+/** The time in India for a file name, like 2026-05-09T21-45-12. */
+export function csvTimestamp(moment = new Date()) {
+  const at = inIndia(moment);
+  return `${isoDay(at)}T${[at.getHours(), at.getMinutes(), at.getSeconds()].map((n) => String(n).padStart(2, '0')).join('-')}`;
 }
 
 /** Convenience: build the CSV blob and download it. */

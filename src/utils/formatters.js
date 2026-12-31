@@ -28,7 +28,8 @@ export function formatWholeINR(amount) {
 // Shown in place of an amount while useHideAmounts is on.
 export const MASKED_AMOUNT = '₹ ••••••';
 
-const DATE_FORMAT_OPTIONS = { day: '2-digit', month: 'short', year: 'numeric' };
+// The day in India, of a timestamp as of a date (which is read as midnight UTC, 05:30 there).
+const DATE_FORMAT_OPTIONS = { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' };
 
 export function formatDate(dateStr) {
   const date = new Date(dateStr);

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { resetState, getAccounts, getCategories, getToken } from '../helpers/api.js';
+import { resetState, getAccounts, getCategories, getToken, todayISO } from '../helpers/api.js';
 
 const API_BASE = process.env.E2E_API_BASE || 'http://localhost:8010';
 
@@ -31,7 +31,7 @@ test('deleting an expense with refunds is blocked with a friendly error', async 
 
   const expense = await post(token, {
     type: 'expense',
-    date: new Date().toISOString().slice(0, 10),
+    date: todayISO(),
     amount: '500',
     from_account_id: hdfc.id,
     category_id: groceries.id,
@@ -39,7 +39,7 @@ test('deleting an expense with refunds is blocked with a friendly error', async 
   });
   await post(token, {
     type: 'income',
-    date: new Date().toISOString().slice(0, 10),
+    date: todayISO(),
     amount: '200',
     to_account_id: hdfc.id,
     category_id: refundCat.id,

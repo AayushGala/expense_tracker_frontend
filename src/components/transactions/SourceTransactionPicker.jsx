@@ -5,6 +5,7 @@ import { useData } from '../../context/DataContext';
 import { buildTransactionParams } from '../../utils/transactionParams';
 import Select from '../common/Select';
 import { formatINR, otherBeneficiary } from '../../utils/formatters';
+import { dayInIndia } from '../../utils/today';
 
 const ONE_MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -24,7 +25,7 @@ function buildLabel(t) {
 export default function SourceTransactionPicker({ value, onChange }) {
   const { dataVersion } = useData();
 
-  const dateFrom = new Date(Date.now() - ONE_MONTH_MS).toISOString().slice(0, 10);
+  const dateFrom = dayInIndia(Date.now() - ONE_MONTH_MS);
   const params = buildTransactionParams(
     { types: ['expense'], dateFrom },
     { ordering: '-date', page_size: 100 },

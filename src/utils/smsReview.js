@@ -1,5 +1,6 @@
 import { takesGrams } from './accounts';
 import { joinTags, splitTags } from './tags';
+import { inIndia, isoDay } from './today';
 // Helpers for the SMS review flow (/sms/review): windowing, deriving editable
 // form values from an existing transaction's entries, and building API
 // payloads. Pure functions — tested in smsReview.test.js.
@@ -27,19 +28,14 @@ export const TYPES_WITH_CATEGORY = new Set(['expense', 'income']);
 // Types the review card can edit inline; split/reimbursement go to the full form.
 export const CARD_EDITABLE_TYPES = new Set(CONFIRM_TYPES.map((t) => t.value));
 
-function localISODate(d) {
-  const tz = d.getTimezoneOffset() * 60000;
-  return new Date(d.getTime() - tz).toISOString().slice(0, 10);
-}
-
 // date_from param for a window value ('' = no lower bound). Day-based and
 // inclusive: '1' = today, '3' = today and the two days before.
-export function windowDateFrom(value, today = new Date()) {
+export function windowDateFrom(value, today = inIndia()) {
   const win = REVIEW_WINDOWS.find((w) => w.value === value);
   if (!win || win.days == null) return '';
   const from = new Date(today);
   from.setDate(from.getDate() - (win.days - 1));
-  return localISODate(from);
+  return isoDay(from);
 }
 
 // Reverse-engineer editable values from a transaction detail (mirrors the
@@ -147,7 +143,7 @@ export function buildConfirmPayload(values, accounts = []) {
 }
 
 // Initial card values for an unconfirmed SMS from its parsed_* fields.
-export function valuesFromParsedSms(sms, today = new Date()) {
+export function valuesFromParsedSms(sms, today = inIndia()) {
   const supported = CONFIRM_TYPES.some((t) => t.value === sms.parsed_type);
   const type = supported
     ? sms.parsed_type
@@ -155,7 +151,7 @@ export function valuesFromParsedSms(sms, today = new Date()) {
   return {
     type,
     amount: sms.parsed_amount ?? '',
-    date: sms.parsed_date ?? localISODate(today),
+    date: sms.parsed_date ?? isoDay(today),
     from_account_id: sms.parsed_account_id ? String(sms.parsed_account_id) : '',
     // Money in lands in the parsed account unless a destination was named.
     to_account_id: String(sms.parsed_to_account_id ?? (type === 'income' ? sms.parsed_account_id ?? '' : '')),

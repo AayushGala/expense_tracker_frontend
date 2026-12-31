@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   attention, commonPriceDate, formatQuantity, formatUnits, gainColor, GROUPS, holdingsOf, nextSort, noCostReason, noReturnReason,
-  noSoldReturnReason, noTotalReturnReason, noValueReason, ownerLabel, performance, priceDay, purchaseAsHolding, returnOf, signedMoney, signedPercent,
+  noSoldReturnReason, noTotalReturnReason, noValueReason, ownerLabel, performance, priceDay, returnOf, signedMoney, signedPercent,
   soldOf, sortRows, todayInIndia, tradeWords, valueHistory, valueRange,
 } from './investments';
 
@@ -306,12 +306,5 @@ describe('gold', () => {
     const found = attention(checks, [gold]);
     expect(found.symbols).toEqual([]);
     expect(found.failures).toEqual([{ error: 'IBJA did not answer', names: ['Gold (24 karat)'] }]);
-  });
-
-  it('says why a purchase has no return', () => {
-    const bought = { date: '2026-12-28', grams: '2', amount: '25000.00', price: '12500.00', value: null, gain: null, absolute_return: null, xirr: null };
-    const reason = (p) => noReturnReason(purchaseAsHolding(p), 'xirr', new Set(), new Date('2026-12-28T12:00:00'));
-    expect(reason(bought)).toBe('No price yet');
-    expect(reason({ ...bought, value: '24000.00', gain: '-1000.00' })).toBe('Held for less than a day');
   });
 });

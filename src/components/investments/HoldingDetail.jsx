@@ -16,7 +16,7 @@ const SHORT = 30;
  * Everything about one holding, and its purchases and sales. Those of gold are
  * in `gold`: `onAddGold` asks for one more, `onChanged` tells that they are others now.
  */
-export default function HoldingDetail({ holding: h, mode, gold, sourceless, money, hidden, onAddGold, onChanged }) {
+export default function HoldingDetail({ holding: h, gold, sourceless, money, hidden, onAddGold, onChanged }) {
   const isDollar = h.currency === 'USD';
   const formatPrice = isDollar ? formatUSD : formatINR;
   const secret = (text) => (hidden ? '••••' : text);
@@ -63,7 +63,7 @@ export default function HoldingDetail({ holding: h, mode, gold, sourceless, mone
       />
 
       {isGold(h)
-        ? <GoldPurchases gold={gold} mode={mode} money={money} hidden={hidden} onAdd={onAddGold} onChanged={onChanged} />
+        ? <GoldPurchases gold={gold} money={money} hidden={hidden} onAdd={onAddGold} onChanged={onChanged} />
         : <TradeList key={`${h.owner}:${h.isin}`} isin={h.isin} owner={h.owner} hidden={hidden} />}
     </div>
   );

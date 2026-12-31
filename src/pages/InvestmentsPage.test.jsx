@@ -342,8 +342,8 @@ describe('InvestmentsPage', () => {
       show({ getHoldings: household(), getGoldPurchases: vi.fn().mockResolvedValue({ purchases: PURCHASES }) });
       const dialog = await openGold();
       const items = await within(dialog).findAllByRole('listitem');
-      expect(items[0]).toHaveTextContent('2 g₹22,00020 Nov 2026 · Paid ₹21,000+₹1,000XIRR +58.3%');
-      expect(items[1]).toHaveTextContent('3 gNo price yet5 Oct 2026 · Paid ₹39,000XIRR –');
+      expect(items[0]).toHaveTextContent(/^Bought 2 g₹21,00020 Nov 2026 · ₹10,500\.00 a gramDelete$/);
+      expect(items[1]).toHaveTextContent(/^Bought 3 g₹39,0005 Oct 2026 · ₹13,000\.00 a gramDelete$/);
       expect(mockApi.getSecurityTrades).not.toHaveBeenCalled();
       await userEvent.click(within(dialog).getByRole('button', { name: 'Delete the purchase of 20 Nov 2026' }));
       expect(mockApi.deleteGoldPurchase).not.toHaveBeenCalled();
@@ -386,7 +386,8 @@ describe('InvestmentsPage', () => {
       show({ getHoldings: household(), getGoldPurchases: vi.fn().mockResolvedValue({ purchases: PURCHASES }) });
       await userEvent.click(await screen.findByRole('button', { name: 'Hide amounts' }));
       const dialog = await openGold();
-      expect(await within(dialog).findByText('+58.3%')).toBeInTheDocument();
+      expect(await within(dialog).findAllByText('Bought')).toHaveLength(2);
+      expect(dialog).toHaveTextContent('−8.3%');
       expect(document.body).not.toHaveTextContent(/₹\d|\d g\b/);
       await userEvent.click(within(dialog).getByRole('button', { name: 'Delete the purchase of 20 Nov 2026' }));
       expect(document.body).not.toHaveTextContent(/₹\d|\d g\b/);

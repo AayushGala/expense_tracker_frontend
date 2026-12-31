@@ -70,7 +70,7 @@ test('gold is added, is Shared and in grams, and a purchase is deleted', async (
   await expect(detail).toContainText('Average price, a gram₹12,800.00');
   await expect(detail).toContainText('Current price, a gram₹12,000.00');
   await expect(detail).toContainText('IBJA rate for 999 gold, without GST and making charges.');
-  await expect(detail.getByRole('listitem').first()).toContainText(`3 g₹36,000${dayWords(todayISO())} · Paid ₹39,000−₹3,000`);
+  await expect(detail.getByRole('listitem').first()).toHaveText(`Bought 3 g₹39,000${dayWords(todayISO())} · ₹13,000.00 a gramDelete`);
 
   await detail.getByRole('button', { name: /^Delete the purchase/ }).first().click();
   const question = page.getByRole('dialog').filter({ hasText: 'Delete this purchase?' });
@@ -108,7 +108,7 @@ test('gold can be the first thing that is held, and fits on a phone', async ({ p
   expect(await fits(page.getByRole('main'))).toBe(true);
   await row.click();
   const purchases = page.getByRole('region', { name: 'Purchases' });
-  await expect(purchases.getByRole('listitem')).toContainText('Paid ₹31,000');
+  await expect(purchases.getByRole('listitem')).toContainText('Bought 2.5 g₹31,000');
   // The body of the dialog, which would scroll sideways.
   expect(await fits(purchases.locator('xpath=ancestor::div[contains(@class, "overflow-y-auto")]'))).toBe(true);
 });
@@ -184,7 +184,7 @@ test.describe('a payment into the gold account', () => {
     await expect(gold(page).getByRole('row').nth(1)).toContainText('4 g₹46,000₹48,000');
     await gold(page).getByRole('row').nth(1).click();
     const purchase = page.getByRole('region', { name: 'Purchases' }).getByRole('listitem');
-    await expect(purchase).toContainText('4 g');
+    await expect(purchase).toHaveText(`Bought 4 g₹46,000${dayWords(todayISO())} · ₹11,500.00 a gramOpen payment`);
     await expect(purchase.getByRole('button', { name: /Delete/ })).toHaveCount(0);
 
     // Its amount changes at the payment, and the grams are there still.
@@ -218,7 +218,7 @@ test.describe('a payment into the gold account', () => {
     await expect(waiting).toHaveCount(0);
     const purchases = page.getByRole('region', { name: 'Purchases' }).getByRole('listitem');
     await expect(purchases).toHaveCount(2);
-    await expect(purchases.first()).toContainText('3 g₹36,000');
+    await expect(purchases.first()).toContainText('Bought 3 g₹37,000');
     // The one of the payment is changed there, the other one is entered by hand.
     await expect(purchases.first().getByRole('link', { name: /^Open the payment/ })).toBeVisible();
     await expect(purchases.first().getByRole('button', { name: /^Delete/ })).toHaveCount(0);

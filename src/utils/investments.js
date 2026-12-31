@@ -56,12 +56,6 @@ export const isGold = (h) => h.kind === 'gold';
 /** "5 g" of gold, else the units. */
 export const formatQuantity = (h) => (isGold(h) ? `${formatUnits(h.units)} g` : formatUnits(h.units));
 
-/** A purchase of gold in the fields of a holding, for its return and why there is none. */
-export const purchaseAsHolding = (p) => ({
-  units: p.grams, invested: p.amount, first_bought: p.date, price: null,
-  value: p.value, gain: p.gain, absolute_return: p.absolute_return, xirr: p.xirr,
-});
-
 /** The date in India, wherever the browser is: the server takes no later one. */
 export const todayInIndia = (now = new Date()) => now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 

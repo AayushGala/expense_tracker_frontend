@@ -289,7 +289,6 @@ export default function InvestmentsPage() {
         {openHolding && (
           <HoldingDetail
             holding={openHolding}
-            mode={mode}
             gold={gold}
             sourceless={sourceless}
             money={money}

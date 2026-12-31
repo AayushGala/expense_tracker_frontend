@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
-  attention, commonPriceDate, formatUnits, gainColor, GROUPS, holdingsOf, nextSort, noCostReason, noReturnReason,
-  noSoldReturnReason, noTotalReturnReason, noValueReason, performance, priceDay, returnOf, signedMoney, signedPercent,
-  soldOf, sortRows, tradeWords, valueHistory, valueRange,
+  attention, commonPriceDate, formatQuantity, formatUnits, gainColor, GROUPS, holdingsOf, nextSort, noCostReason, noReturnReason,
+  noSoldReturnReason, noTotalReturnReason, noValueReason, ownerLabel, performance, priceDay, purchaseAsHolding, returnOf, signedMoney, signedPercent,
+  soldOf, sortRows, todayInIndia, tradeWords, valueHistory, valueRange,
 } from './investments';
 
 const holding = (values) => ({
@@ -279,5 +279,39 @@ describe('attention', () => {
       holding({ isin: 'B', yahoo_symbol: 'GOLD.NS', no_price_expected: true, ...NO_PRICE }),
     ];
     expect(attention(refreshed(failure('A', 'OLD.NS'), failure('B', 'GOLD.NS'), failure('C', 'SOLD.NS')), held).isEmpty).toBe(true);
+  });
+});
+
+describe('gold', () => {
+  const gold = { isin: 'GOLD-24K', name: 'Gold (24 karat)', kind: 'gold', units: '2.5', price: null, yahoo_symbol: '', nse_symbol: '', owner: '' };
+
+  it('counts by the day in India', () => {
+    expect(todayInIndia(new Date('2026-12-27T19:00:00Z'))).toBe('2026-12-28');
+  });
+
+  it('is in grams', () => {
+    expect(formatQuantity(gold)).toBe('2.5 g');
+    expect(formatQuantity({ kind: 'stock', units: '2.5' })).toBe('2.5');
+  });
+
+  it('is shared, which is not the same as of everyone', () => {
+    const owners = [{ owner: 'Asha', holdings: [{ isin: 'A' }] }, { owner: '', holdings: [gold] }];
+    expect(holdingsOf(owners)).toHaveLength(2);
+    expect(holdingsOf(owners, '').map((h) => h.isin)).toEqual(['GOLD-24K']);
+    expect(ownerLabel('')).toBe('Shared');
+  });
+
+  it('is asked for no symbol when its price did not come', () => {
+    const checks = { last_refresh: { failed: [{ security: 'GOLD-24K', symbol: '', source: 'ibja', error: 'IBJA did not answer' }] } };
+    const found = attention(checks, [gold]);
+    expect(found.symbols).toEqual([]);
+    expect(found.failures).toEqual([{ error: 'IBJA did not answer', names: ['Gold (24 karat)'] }]);
+  });
+
+  it('says why a purchase has no return', () => {
+    const bought = { date: '2026-12-28', grams: '2', amount: '25000.00', price: '12500.00', value: null, gain: null, absolute_return: null, xirr: null };
+    const reason = (p) => noReturnReason(purchaseAsHolding(p), 'xirr', new Set(), new Date('2026-12-28T12:00:00'));
+    expect(reason(bought)).toBe('No price yet');
+    expect(reason({ ...bought, value: '24000.00', gain: '-1000.00' })).toBe('Held for less than a day');
   });
 });

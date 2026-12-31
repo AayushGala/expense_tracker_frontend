@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import Card from '../components/common/Card';
-import Dropdown from '../components/common/Dropdown';
 import EmptyState from '../components/common/EmptyState';
 import HideAmountsToggle from '../components/common/HideAmountsToggle';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import Modal from '../components/common/Modal';
 import Facts from '../components/investments/Facts';
+import OwnerPicker from '../components/investments/OwnerPicker';
 import Return, { Unknown } from '../components/investments/Return';
 import ReturnSwitch from '../components/investments/ReturnSwitch';
 import SortHeader from '../components/investments/SortHeader';
@@ -17,7 +17,7 @@ import { useHideAmounts } from '../hooks/useHideAmounts';
 import { useReturnMode } from '../hooks/useReturnMode';
 import { formatWholeINR, MASKED_AMOUNT } from '../utils/formatters';
 import {
-  formatUnits, fullDay, gainColor, nextSort, noSoldReturnReason, returnLabel, returnOf, signedMoney, soldOf, sortRows,
+  formatUnits, fullDay, gainColor, nextSort, noSoldReturnReason, ownerLabel, returnLabel, returnOf, signedMoney, soldOf, sortRows,
 } from '../utils/investments';
 
 const NOT_ALL_KNOWN = 'Not all of its purchases and sales are known';
@@ -33,11 +33,11 @@ export default function SoldHoldingsPage() {
   const { data, error } = useApiResource(() => api.getSoldHoldings(), []);
 
   const sellers = useMemo(() => (data?.owners ?? []).filter((o) => o.sold.length > 0), [data]);
-  const picked = params.get('owner') ?? '';
-  const owner = sellers.length > 1 && sellers.some((o) => o.owner === picked) ? picked : '';
+  const picked = params.get('owner'); // null: everyone, '': what is shared
+  const owner = sellers.length > 1 && sellers.some((o) => o.owner === picked) ? picked : null;
   const sold = useMemo(() => soldOf(sellers, owner), [sellers, owner]);
   const rows = sortRows(sold.rows, sort, mode);
-  const shown = { mode, showOwner: sellers.length > 1 && !owner, money, hidden, onOpen: setOpened };
+  const shown = { mode, showOwner: sellers.length > 1 && owner == null, money, hidden, onOpen: setOpened };
   const onSort = (key) => setSort(nextSort(sort, key));
   const column = (sortKey) => ({ sortKey, sort, onSort });
 
@@ -45,18 +45,17 @@ export default function SoldHoldingsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <Link to={{ pathname: '/investments', search: picked && `?owner=${encodeURIComponent(picked)}` }} className="text-sm text-gray-400 transition-colors hover:text-gray-600">
+          <Link to={{ pathname: '/investments', search: picked == null ? '' : `?owner=${encodeURIComponent(picked)}` }} className="text-sm text-gray-400 transition-colors hover:text-gray-600">
             <span aria-hidden="true">←</span> Investments
           </Link>
           <h1 className="mt-1 hidden text-2xl font-bold text-gray-900 md:block">Sold holdings</h1>
           <p className="mt-1 text-sm text-gray-400">What you no longer hold, and what came of it.</p>
         </div>
         {sellers.length > 1 && (
-          <Dropdown
-            value={owner}
-            onChange={(next) => setParams(next ? { owner: next } : {}, { replace: true })}
-            options={[{ value: '', label: 'Combined' }, ...sellers.map((o) => ({ value: o.owner, label: o.owner }))]}
-            className="min-w-[130px]"
+          <OwnerPicker
+            owners={sellers}
+            owner={owner}
+            onChange={(next) => setParams(next == null ? {} : { owner: next }, { replace: true })}
           />
         )}
       </div>
@@ -135,7 +134,7 @@ const Name = ({ sold: s, showOwner, className = '' }) => (
   // The press reaches the row, which opens the details.
   <button type="button" className={`text-left font-semibold text-gray-800 ${className}`}>
     {s.name}
-    {showOwner && <span className="ml-1.5 text-xs font-normal text-gray-400">{s.owner}</span>}
+    {showOwner && <span className="ml-1.5 text-xs font-normal text-gray-400">{ownerLabel(s.owner)}</span>}
   </button>
 );
 
@@ -183,7 +182,7 @@ function SoldDetail({ sold: s, money, hidden }) {
   const amount = (v) => (v == null ? '–' : money(v));
   return (
     <div className="space-y-5">
-      <p className="text-xs text-gray-400">{[s.owner, s.symbol !== s.name && s.symbol, 'No longer held'].filter(Boolean).join(' · ')}</p>
+      <p className="text-xs text-gray-400">{[ownerLabel(s.owner), s.symbol !== s.name && s.symbol, 'No longer held'].filter(Boolean).join(' · ')}</p>
       <Facts
         facts={[
           ['Realised gain', <RealisedGain sold={s} money={money} hidden={hidden} />],

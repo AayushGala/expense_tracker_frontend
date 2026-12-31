@@ -119,7 +119,7 @@ export default function AccountHistory({ owners = [] }) {
         <p className="text-sm font-medium text-gray-600 mb-3">
           Balance over time — {selectedAccount?.name ?? ''}
           {selectedAccount?.valued_by_investments && (
-            <span className="block text-xs font-normal text-gray-400">Money put in, not what the investments are worth.</span>
+            <span className="block text-xs font-normal text-gray-400">Money put in, not what the {selectedAccount.owner ? 'investments are' : 'gold is'} worth.</span>
           )}
         </p>
         {chartData.length === 0 ? (

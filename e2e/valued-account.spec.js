@@ -96,6 +96,6 @@ test('a second account of the same owner cannot be valued by them too', async ({
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
 
   const form = await valueFromInvestments(page, NAMES[1]);
-  await expect(form.getByText('another active account of this owner is already valued by investments')).toBeVisible();
+  await expect(form.getByText('another active account of this owner, or another shared one, is already valued by investments')).toBeVisible();
   expect((await accountNamed(NAMES[1])).valued_by_investments).toBe(false);
 });

@@ -28,14 +28,42 @@ export const GROUPS = [
   { key: 'funds', title: 'Mutual funds', kinds: ['fund'] },
   { key: 'stocks', title: 'Stocks & ETFs', kinds: ['stock', 'etf', 'bond'] },
   { key: 'us', title: 'US stocks', kinds: ['us'] },
+  { key: 'gold', title: 'Gold', kinds: ['gold'] },
 ];
 
+// What the household owns together, the gold, has the owner ''. Where one owner
+// can be picked, null is everyone.
+
+/** What to call an owner. */
+export const ownerLabel = (owner) => owner || 'Shared';
+
+const isOf = (owner) => (o) => owner == null || o.owner === owner;
+
 /** Everyone's holdings, or those of `owner`, in one list; each knows its owner. */
-export function holdingsOf(owners, owner = '') {
+export function holdingsOf(owners, owner = null) {
   return owners
-    .filter((o) => !owner || o.owner === owner)
+    .filter(isOf(owner))
     .flatMap((o) => o.holdings.map((h) => ({ ...h, owner: o.owner })));
 }
+
+// ---- gold ----
+
+export const GOLD_NOTE = 'IBJA rate for 999 gold, without GST and making charges.';
+
+/** Of physical gold a unit is a gram, and so its price is that of a gram. */
+export const isGold = (h) => h.kind === 'gold';
+
+/** "5 g" of gold, else the units. */
+export const formatQuantity = (h) => (isGold(h) ? `${formatUnits(h.units)} g` : formatUnits(h.units));
+
+/** A purchase of gold in the fields of a holding, for its return and why there is none. */
+export const purchaseAsHolding = (p) => ({
+  units: p.grams, invested: p.amount, first_bought: p.date, price: null,
+  value: p.value, gain: p.gain, absolute_return: p.absolute_return, xirr: p.xirr,
+});
+
+/** The date in India, wherever the browser is: the server takes no later one. */
+export const todayInIndia = (now = new Date()) => now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
 // ---- returns ----
 
@@ -108,8 +136,8 @@ export function noTotalReturnReason(total, mode, today = new Date()) {
 // ---- what was sold ----
 
 /** Of everyone or of `owner`: the securities that are no longer held, and their totals. */
-export function soldOf(owners, owner = '') {
-  const shown = owners.filter((o) => !owner || o.owner === owner);
+export function soldOf(owners, owner = null) {
+  const shown = owners.filter(isOf(owner));
   const rows = shown.flatMap((o) => o.sold.map((s) => ({
     ...s, owner: o.owner, absolute_return: gainPercent(s.realised_gain, s.invested),
   })));
@@ -237,8 +265,8 @@ export function noValueReason(h, sourceless) {
  * One point a day: the value of everyone, or of `owner`. On a day that
  * someone's prices were not asked their last value counts on.
  */
-export function valueHistory(owners, owner = '') {
-  const shown = owners.filter((o) => !owner || o.owner === owner);
+export function valueHistory(owners, owner = null) {
+  const shown = owners.filter(isOf(owner));
   const days = [...new Set(shown.flatMap((o) => o.days.map((d) => d.date)))].sort();
   const last = shown.map(() => ZERO);
   const next = shown.map(() => 0);
@@ -311,7 +339,11 @@ export function attention(checks, holdings) {
     return !f.security || (h && (h.nse_symbol || h.yahoo_symbol) === f.symbol && !h.no_price_expected);
   });
   const sourceOf = (isin) => (held.get(isin)?.kind === 'bond' ? 'nse' : 'yahoo');
-  const isMendable = (f) => f.security && (held.get(f.security).price == null || held.get(f.security).price_stale);
+  // Gold has one source and no symbol.
+  const isMendable = (f) => {
+    const h = held.get(f.security);
+    return Boolean(h) && !isGold(h) && (h.price == null || h.price_stale);
+  };
   const symbols = [
     ...(checks?.no_price_source ?? []).map((s) => ({ isin: s.isin, name: s.name, source: sourceOf(s.isin), tried: '', error: '' })),
     ...failed.filter(isMendable).map((f) => ({

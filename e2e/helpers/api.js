@@ -102,6 +102,9 @@ export function clearInvestments() {
 
 const BUCKETS = ['large', 'mid', 'small', 'international', 'debt', 'cash', 'gold', 'silver', 'other'];
 
+// The server keeps one demat account for each owner.
+const accountOf = (owner) => (owner === 'Ravi' ? '00000043' : '00000042');
+
 const scaled = (value, places) => Math.round(Number(value) * 10 ** places);
 
 /**
@@ -112,6 +115,7 @@ const scaled = (value, places) => Math.round(Number(value) * 10 ** places);
  *   amfi is what the file of all funds says: 'fund', 'etf', 'absent', or '' while it was not read
  *   contents is what Advisorkhoj says of a fund, in percent: { date, mix: { large, ... }, holdings: [[isin, name, percent]],
  *   sectors: { name: percent } }, the mix adding up to 100; compositionError why it says nothing
+ *   GOLD-24K is physical gold; its purchases go through the API (addGold)
  * sizes: { date, companies: { isin: [name, 'large' | 'mid' | 'small'] } }, AMFI's list
  * statements: [{ owner, date, opening, rows: { key: units }, differences: { key: [tracker, statement] } }];
  *   the rows of the opening one are what the owner starts with
@@ -137,7 +141,7 @@ export function seedInvestments({
         .run(...Object.values(row)).lastInsertRowid;
     };
     const addEvent = ({ owner, key, date, units, amount = null, source, amountSource }) => insert('invest_events', {
-      owner, account: '00000042', security: key, side: 'credit', units: scaled(units, 6), event_date: date,
+      owner, account: accountOf(owner), security: key, side: 'credit', units: scaled(units, 6), event_date: date,
       event_time: `${date}T10:00:00+05:30`, source, amount_paise: amount == null ? null : scaled(amount, 2),
       amount_source: amount == null ? '' : amountSource, created_at: now,
     });
@@ -155,11 +159,11 @@ export function seedInvestments({
       insert('invest_securities', { key, name, symbol, currency, yahoo, nse, amfi, composition_error: compositionError });
       if (contents) addContents(key, contents);
       for (const [date, price] of Object.entries(quotes)) {
-        insert('invest_quotes', { security: key, date, price: scaled(price, 4), source: nse ? 'nse' : yahoo ? 'yahoo' : 'amfi' });
+        insert('invest_quotes', { security: key, date, price: scaled(price, 4), source: key === 'GOLD-24K' ? 'ibja' : nse ? 'nse' : yahoo ? 'yahoo' : 'amfi' });
       }
     }
     for (const { owner, date, opening = false, rows = {}, differences = {} } of statements) {
-      const id = insert('invest_statements', { owner, account: '00000042', date, opening: opening ? 1 : 0, created_at: now });
+      const id = insert('invest_statements', { owner, account: accountOf(owner), date, opening: opening ? 1 : 0, created_at: now });
       if (opening) {
         for (const [key, units] of Object.entries(rows)) addEvent({ owner, key, date, units, source: 'opening' });
       }
@@ -202,6 +206,11 @@ export function seedInvestments({
       insert('invest_mails', { message_id: id, kind, state, reason });
     }
   });
+}
+
+export async function addGold({ date, grams, amount }) {
+  const res = await apiFetch('/api/investments/gold/purchases', { method: 'POST', body: JSON.stringify({ date, grams, amount }) });
+  return res.json();
 }
 
 // What the phone's SMS forwarder sends.

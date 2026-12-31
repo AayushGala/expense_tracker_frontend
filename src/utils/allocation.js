@@ -37,10 +37,10 @@ const CLASSES = [
 /** The buckets that a person can say something is made of. */
 export const KNOWN_BUCKETS = BUCKETS.filter((b) => !b.isUnknown);
 
-/** The part of the answer that is about `owner`, or about everyone; null when there is none. */
-export function divisionOf(allocation, owner = '') {
+/** The part of the answer that is about `owner`, or about everyone (null); null when there is none. */
+export function divisionOf(allocation, owner = null) {
   if (!allocation) return null;
-  return owner ? allocation.owners.find((o) => o.owner === owner) ?? null : allocation.all;
+  return owner == null ? allocation.all : allocation.owners.find((o) => o.owner === owner) ?? null;
 }
 
 /** `part` in percent of `whole`; null when there is no whole. */

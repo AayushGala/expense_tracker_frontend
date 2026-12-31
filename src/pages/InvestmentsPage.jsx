@@ -2,16 +2,17 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import Card from '../components/common/Card';
-import Dropdown from '../components/common/Dropdown';
 import EmptyState from '../components/common/EmptyState';
 import LoadingSpinner from '../components/common/LoadingSpinner';
 import Modal from '../components/common/Modal';
 import AllocationView from '../components/investments/AllocationView';
 import CategoryCards from '../components/investments/CategoryCards';
+import GoldForm from '../components/investments/GoldForm';
 import HoldingDetail from '../components/investments/HoldingDetail';
 import HoldingsGroup from '../components/investments/HoldingsGroup';
 import InvestmentsSummary from '../components/investments/InvestmentsSummary';
 import NeedsAttention from '../components/investments/NeedsAttention';
+import OwnerPicker from '../components/investments/OwnerPicker';
 import ValueChart from '../components/investments/ValueChart';
 import ViewTabs, { VIEWS } from '../components/investments/ViewTabs';
 import { useToast } from '../context/ToastContext';
@@ -20,7 +21,7 @@ import { useHideAmounts } from '../hooks/useHideAmounts';
 import { useReturnMode } from '../hooks/useReturnMode';
 import { formatWholeINR, MASKED_AMOUNT } from '../utils/formatters';
 import {
-  attention, commonPriceDate, GROUPS, holdingsOf, isContentFailure, nextSort, performance, returnLabel, signedMoney, soldOf, valueHistory,
+  attention, commonPriceDate, GROUPS, holdingsOf, isContentFailure, isGold, nextSort, performance, returnLabel, signedMoney, soldOf, valueHistory,
 } from '../utils/investments';
 
 export default function InvestmentsPage() {
@@ -31,8 +32,9 @@ export default function InvestmentsPage() {
   const [mode, setMode] = useReturnMode();
   const [sort, setSort] = useState({ key: 'value', isAscending: false });
   const [opened, setOpened] = useState(null); // { owner, isin }
+  const [isAddingGold, setIsAddingGold] = useState(false);
   const [params, setParams] = useSearchParams();
-  const pickedOwner = params.get('owner') ?? '';
+  const pickedOwner = params.get('owner'); // null: everyone, '': what is shared
   const view = VIEWS.some((v) => v.key === params.get('view')) ? params.get('view') : 'holdings';
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isAllocating, setIsAllocating] = useState(false);
@@ -44,8 +46,8 @@ export default function InvestmentsPage() {
 
   const holders = useMemo(() => (data?.owners ?? []).filter((o) => o.holdings.length > 0), [data]);
   // Someone who was picked and has sold everything is no choice any more.
-  const owner = holders.length > 1 && holders.some((o) => o.owner === pickedOwner) ? pickedOwner : '';
-  const shown = useMemo(() => holders.filter((o) => !owner || o.owner === owner), [holders, owner]);
+  const owner = holders.length > 1 && holders.some((o) => o.owner === pickedOwner) ? pickedOwner : null;
+  const shown = useMemo(() => holders.filter((o) => owner == null || o.owner === owner), [holders, owner]);
   const holdings = useMemo(() => holdingsOf(shown), [shown]);
   // Of one person their own figures; of the household those the server has for all.
   const whole = shown.length === 1 ? shown[0] : data?.all;
@@ -65,13 +67,14 @@ export default function InvestmentsPage() {
   const dollar = data?.usd_inr;
   const priceDate = commonPriceDate(holdings);
   const sourceless = new Set(found.symbols.map((s) => s.isin));
-  // US stocks are in no statement, so they do not wait for one.
+  const hasGold = holders.some((o) => o.holdings.some(isGold));
+  // US stocks and gold are in no statement, so they do not wait for one.
   const waiting = shown
-    .filter((o) => !o.start_date && o.holdings.some((h) => h.currency !== 'USD'))
+    .filter((o) => !o.start_date && o.owner && o.holdings.some((h) => h.currency !== 'USD'))
     .map((o) => o.owner);
   // A mail can be of someone who has no holdings yet.
-  const people = new Set([...holders, ...found.mails, ...found.differences].map((x) => x.owner));
-  const isMixed = holders.length > 1 && !owner;
+  const people = new Set([...holders.filter((o) => o.owner), ...found.mails, ...found.differences].map((x) => x.owner));
+  const isMixed = holders.length > 1 && owner == null;
 
   const reload = () => setVersion((v) => v + 1);
 
@@ -108,13 +111,13 @@ export default function InvestmentsPage() {
     }
   }
 
-  // What is chosen stays in the address: { owner } and/or { view }, '' for the usual one.
+  // What is chosen stays in the address: { owner } and/or { view }, null for the usual one.
   function choose(choice) {
     setParams((before) => {
       const next = new URLSearchParams(before);
       for (const [key, value] of Object.entries(choice)) {
-        if (value) next.set(key, value);
-        else next.delete(key);
+        if (value == null) next.delete(key);
+        else next.set(key, value);
       }
       return next;
     }, { replace: true });
@@ -127,17 +130,12 @@ export default function InvestmentsPage() {
       <div className={`flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${isAllocation && holders.length === 1 ? 'max-md:hidden' : ''}`}>
         <div className="hidden md:block">
           <h1 className="text-2xl font-bold text-gray-900">Investments</h1>
-          <p className="text-sm text-gray-400 mt-1">What you hold in funds and stocks, and what it is worth.</p>
+          <p className="text-sm text-gray-400 mt-1">What you hold in funds, stocks and gold, and what it is worth.</p>
         </div>
         {holders.length > 0 && (
           <div className="flex items-center justify-between gap-3">
             {holders.length > 1 && (
-              <Dropdown
-                value={owner}
-                onChange={(picked) => choose({ owner: picked })}
-                options={[{ value: '', label: 'Combined' }, ...holders.map((o) => ({ value: o.owner, label: o.owner }))]}
-                className="min-w-[130px]"
-              />
+              <OwnerPicker owners={holders} owner={owner} onChange={(picked) => choose({ owner: picked })} />
             )}
             {view === 'holdings' && (
               <button
@@ -153,7 +151,7 @@ export default function InvestmentsPage() {
         )}
       </div>
 
-      {holders.length > 0 && <ViewTabs view={view} onChange={(next) => choose({ view: next === 'holdings' ? '' : next })} />}
+      {holders.length > 0 && <ViewTabs view={view} onChange={(next) => choose({ view: next === 'holdings' ? null : next })} />}
 
       {error && <Card className="px-5 py-4 text-sm text-rose-600">{error.message}</Card>}
       {!data && !error && <div className="py-16 flex justify-center"><LoadingSpinner size="h-8 w-8" /></div>}
@@ -255,15 +253,41 @@ export default function InvestmentsPage() {
 
       {!isAllocation && sold.rows.length > 0 && (
         <Link
-          to={{ pathname: '/investments/sold', search: owner && `?owner=${encodeURIComponent(owner)}` }}
+          to={{ pathname: '/investments/sold', search: owner == null ? '' : `?owner=${encodeURIComponent(owner)}` }}
           className="block rounded-xl py-2 text-center text-sm text-gray-500 transition-colors hover:text-gray-800"
         >
           Sold holdings · realised gain {hidden ? money(sold.realisedGain) : signedMoney(sold.realisedGain, money)} <span aria-hidden="true">→</span>
         </Link>
       )}
 
+      {/* The next purchases are added where the gold is. */}
+      {data && !isAllocation && !hasGold && owner == null && (
+        <button
+          type="button"
+          onClick={() => setIsAddingGold(true)}
+          className="mx-auto block rounded-xl px-4 py-2 text-sm text-gray-500 transition-colors hover:text-gray-800"
+        >
+          Add gold
+        </button>
+      )}
+
       <Modal isOpen={Boolean(openHolding)} onClose={() => setOpened(null)} title={openHolding?.name || openHolding?.isin}>
-        {openHolding && <HoldingDetail holding={openHolding} sourceless={sourceless} money={money} hidden={hidden} />}
+        {openHolding && (
+          <HoldingDetail
+            holding={openHolding}
+            mode={mode}
+            version={version}
+            sourceless={sourceless}
+            money={money}
+            hidden={hidden}
+            onAddGold={() => setIsAddingGold(true)}
+            onChanged={reload}
+          />
+        )}
+      </Modal>
+
+      <Modal isOpen={isAddingGold} onClose={() => setIsAddingGold(false)} title="Add gold">
+        <GoldForm onSaved={() => { setIsAddingGold(false); reload(); }} />
       </Modal>
     </div>
   );

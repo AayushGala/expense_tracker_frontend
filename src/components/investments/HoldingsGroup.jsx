@@ -3,8 +3,8 @@ import Return, { Unknown } from './Return';
 import SortHeader from './SortHeader';
 import { formatINR } from '../../utils/formatters';
 import {
-  formatUnits, formatUSD, gainColor, noCostReason, noReturnReason, noValueReason, priceDay, returnLabel, returnOf,
-  signedMoney, sortRows,
+  formatQuantity, formatUnits, formatUSD, gainColor, GOLD_NOTE, isGold, noCostReason, noReturnReason, noValueReason, ownerLabel,
+  priceDay, returnLabel, returnOf, signedMoney, sortRows,
 } from '../../utils/investments';
 import { D } from '../../utils/money';
 
@@ -25,13 +25,14 @@ export default function HoldingsGroup({ group, dollar, sort, onSort, onOpen, ...
               A dollar counted at {formatINR(dollar.rate)}, of {priceDay(dollar.date)}
             </p>
           )}
+          {group.key === 'gold' && <p className="text-xs text-gray-400">{GOLD_NOTE}</p>}
         </div>
 
         <table className="hidden w-full table-fixed tabular-nums lg:table">
           <thead>
             <tr className="border-b border-gray-100 text-right">
               <SortHeader className="pl-5 pr-3 text-left">Name</SortHeader>
-              <SortHeader className="w-[11%] px-3">Units</SortHeader>
+              <SortHeader className="w-[11%] px-3">{group.key === 'gold' ? 'Weight' : 'Units'}</SortHeader>
               <SortHeader className="w-[15%] px-3">Invested</SortHeader>
               <SortHeader className="w-[16%] px-3" sortKey="value" sort={sort} onSort={onSort}>Current value</SortHeader>
               <SortHeader className="w-[15%] px-3" sortKey="gain" sort={sort} onSort={onSort}>Gain</SortHeader>
@@ -61,15 +62,18 @@ const Name = ({ holding: h, showOwner, className = '' }) => (
   // The press reaches the row, which opens the details.
   <button type="button" className={`text-left font-semibold text-gray-800 ${className}`}>
     {h.name || h.symbol || h.isin}
-    {showOwner && <span className="ml-1.5 text-xs font-normal text-gray-400">{h.owner}</span>}
+    {showOwner && <span className="ml-1.5 text-xs font-normal text-gray-400">{ownerLabel(h.owner)}</span>}
   </button>
 );
+
+/** What a gram of gold is worth; '' for anything else, and while it is not known or hidden. */
+const gramPrice = (h, hidden) => (isGold(h) && h.price != null && !hidden ? `${formatINR(h.price)} a gram` : '');
 
 const ownPriceDay = (h, priceDate) => (h.price_date && h.price_date !== priceDate ? `price of ${priceDay(h.price_date)}` : '');
 
 function HoldingRow({ holding: h, onOpen, mode, priceDate, sourceless, showOwner, money, hidden }) {
   const amountColor = hidden ? 'text-gray-400' : 'text-gray-900';
-  const symbol = h.symbol !== h.name ? h.symbol : '';
+  const symbol = gramPrice(h, hidden) || (h.symbol !== h.name ? h.symbol : '');
   const day = ownPriceDay(h, priceDate);
   const noValue = noValueReason(h, sourceless);
   const noCost = noCostReason(h);
@@ -84,7 +88,7 @@ function HoldingRow({ holding: h, onOpen, mode, priceDate, sourceless, showOwner
           </p>
         )}
       </td>
-      <td className="px-3 py-3 text-gray-600">{hidden ? '••••' : formatUnits(h.units)}</td>
+      <td className="px-3 py-3 text-gray-600">{hidden ? '••••' : formatQuantity(h)}</td>
       <td className="px-3 py-3 text-gray-600">
         {noCost ? <Unknown reason={noCost} /> : money(h.invested)}
         {part && <p className="text-[11px] text-amber-700">{part}</p>}
@@ -116,6 +120,7 @@ function HoldingItem({ holding: h, onOpen, mode, priceDate, sourceless, showOwne
   const noCost = noCostReason(h);
   const day = h.price_stale ? ownPriceDay(h, priceDate) : '';
   const part = costPart(h, hidden);
+  const price = gramPrice(h, hidden);
   return (
     <li onClick={() => onOpen(h)} className="cursor-pointer px-5 py-3 transition-colors hover:bg-gray-50/80">
       <div className="flex items-baseline justify-between gap-3 text-sm">
@@ -131,6 +136,9 @@ function HoldingItem({ holding: h, onOpen, mode, priceDate, sourceless, showOwne
           <span className="font-bold"><Return percent={returnOf(h, mode)} reason={noReturnReason(h, mode, sourceless)} /></span>
         </span>
       </div>
+      {isGold(h) && !hidden && (
+        <p className="mt-0.5 text-xs text-gray-400">{formatQuantity(h)}{price && ` · ${price}`}</p>
+      )}
       {(part || day) && <p className="mt-0.5 text-[11px] text-amber-700">{[part && `Cost known ${part}`, day].filter(Boolean).join(' · ')}</p>}
     </li>
   );

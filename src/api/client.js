@@ -198,6 +198,12 @@ const api = {
   updateSecurity: (isin, changes) =>
     request('PUT', `/api/investments/securities/${encodeURIComponent(isin)}`, changes),
 
+  // Physical gold, which the household owns together. A purchase is
+  // { date, grams, amount }; there is no change of one, only taking it back.
+  getGoldPurchases: () => request('GET', '/api/investments/gold/purchases'),
+  addGoldPurchase: (purchase) => request('POST', '/api/investments/gold/purchases', purchase),
+  deleteGoldPurchase: (id) => request('DELETE', `/api/investments/gold/purchases/${id}`),
+
   // Account aggregates.
   getAccountBalances: () => request('GET', '/api/accounts/balances'),
   getAccountLedger: (id) => request('GET', `/api/accounts/${id}/ledger`),

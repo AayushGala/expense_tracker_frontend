@@ -1,17 +1,23 @@
 import Facts from './Facts';
+import GoldPurchases from './GoldPurchases';
 import Return from './Return';
 import TradeList from './TradeList';
 import { formatINR } from '../../utils/formatters';
 import {
-  daysHeld, formatUnits, formatUSD, gainColor, noCostReason, noReturnReason, noValueReason, priceDay, signedMoney,
+  daysHeld, formatQuantity, formatUnits, formatUSD, gainColor, GOLD_NOTE, isGold, noCostReason, noReturnReason, noValueReason,
+  ownerLabel, priceDay, returnOf, signedMoney,
 } from '../../utils/investments';
 import { D } from '../../utils/money';
 
 /** Below this many days a yearly return says little. */
 const SHORT = 30;
 
-/** Everything about one holding, and its purchases and sales. */
-export default function HoldingDetail({ holding: h, sourceless, money, hidden }) {
+/**
+ * Everything about one holding, and its purchases and sales. Those of gold are
+ * entered here: `onAddGold` asks for one, `onChanged` tells that one is gone,
+ * and a new `version` reads them again.
+ */
+export default function HoldingDetail({ holding: h, mode, version, sourceless, money, hidden, onAddGold, onChanged }) {
   const isDollar = h.currency === 'USD';
   const formatPrice = isDollar ? formatUSD : formatINR;
   const secret = (text) => (hidden ? '••••' : text);
@@ -21,13 +27,13 @@ export default function HoldingDetail({ holding: h, sourceless, money, hidden })
   const gain = (amount) => (hidden
     ? <span className="text-gray-400">{money(amount)}</span>
     : <span className={gainColor(amount)}>{signedMoney(amount, money)}</span>);
-  const result = (mode) => <Return percent={mode === 'xirr' ? h.xirr : h.absolute_return} reason={noReturnReason(h, mode, sourceless)} />;
+  const result = (way) => <Return percent={returnOf(h, way)} reason={noReturnReason(h, way, sourceless)} />;
 
   return (
     <div className="space-y-5">
       <div>
         <p className="text-xs text-gray-400">
-          {[h.owner, h.symbol !== h.name && h.symbol, h.isin.startsWith('US:') ? 'US stock' : h.isin].filter(Boolean).join(' · ')}
+          {[ownerLabel(h.owner), h.symbol !== h.name && h.symbol, h.isin.startsWith('US:') ? 'US stock' : !isGold(h) && h.isin].filter(Boolean).join(' · ')}
         </p>
         <p className={`mt-1 text-2xl font-bold tabular-nums ${hidden || noValue ? 'text-gray-400' : 'text-gray-900'}`}>
           {noValue || money(h.value)}
@@ -35,6 +41,7 @@ export default function HoldingDetail({ holding: h, sourceless, money, hidden })
         {isDollar && h.value_in_currency != null && !hidden && (
           <p className="text-xs text-gray-400 tabular-nums">{formatUSD(h.value_in_currency)}</p>
         )}
+        {isGold(h) && <p className="text-xs text-gray-400">{GOLD_NOTE}</p>}
       </div>
 
       <Facts
@@ -43,10 +50,10 @@ export default function HoldingDetail({ holding: h, sourceless, money, hidden })
           ['Gain', h.gain == null ? '–' : gain(h.gain)],
           ['XIRR, a year', result('xirr'), h.xirr != null && days != null && days < SHORT && `Held for ${days} ${days === 1 ? 'day' : 'days'} only, so it says little`],
           ['Absolute return', result('absolute')],
-          ['Units', secret(formatUnits(h.units)), !D(h.cost_pending_units).isZero() && !hidden && `${formatUnits(h.cost_pending_units)} without a known cost`],
-          ['Average price', h.average_price == null ? '–' : secret(formatPrice(h.average_price))],
+          [isGold(h) ? 'Weight' : 'Units', secret(formatQuantity(h)), !D(h.cost_pending_units).isZero() && !hidden && `${formatUnits(h.cost_pending_units)} without a known cost`],
+          [isGold(h) ? 'Average price, a gram' : 'Average price', h.average_price == null ? '–' : secret(formatPrice(h.average_price))],
           [
-            'Current price', h.price == null ? '–' : secret(formatPrice(h.price)),
+            isGold(h) ? 'Current price, a gram' : 'Current price', h.price == null ? '–' : secret(formatPrice(h.price)),
             h.price_date && (h.price_stale
               ? <span className="font-semibold text-amber-700">of {priceDay(h.price_date)}, more than 4 days old</span>
               : `of ${priceDay(h.price_date)}`),
@@ -56,7 +63,9 @@ export default function HoldingDetail({ holding: h, sourceless, money, hidden })
         ].filter(Boolean)}
       />
 
-      <TradeList key={`${h.owner}:${h.isin}`} isin={h.isin} owner={h.owner} hidden={hidden} />
+      {isGold(h)
+        ? <GoldPurchases mode={mode} version={version} money={money} hidden={hidden} onAdd={onAddGold} onChanged={onChanged} />
+        : <TradeList key={`${h.owner}:${h.isin}`} isin={h.isin} owner={h.owner} hidden={hidden} />}
     </div>
   );
 }

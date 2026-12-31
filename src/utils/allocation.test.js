@@ -35,6 +35,7 @@ it('is of one owner, or of all', () => {
   expect(divisionOf(allocation).value).toBe('3');
   expect(divisionOf(allocation, 'Asha').value).toBe('1');
   expect(divisionOf(allocation, 'Ravi')).toBeNull();
+  expect(divisionOf({ ...allocation, owners: [...allocation.owners, { owner: '', value: '2' }] }, '').value).toBe('2');
   expect(divisionOf(null)).toBeNull();
 });
 

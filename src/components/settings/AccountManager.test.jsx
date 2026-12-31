@@ -131,6 +131,7 @@ describe('AccountManager', () => {
       const user = userEvent.setup();
       renderAccountManager();
       await user.type(await screen.findByPlaceholderText('Account name'), 'Broker');
+      expect(screen.getByText(/at the value of the shared gold/)).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'No owner' }));
       await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Alice' }));
       expect(screen.getByText(/what Alice’s investments are worth today/)).toBeInTheDocument();

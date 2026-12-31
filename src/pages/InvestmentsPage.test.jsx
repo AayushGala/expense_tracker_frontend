@@ -12,6 +12,8 @@ vi.mock('../api/client', () => ({
 import { ToastProvider } from '../context/ToastContext';
 import InvestmentsPage from './InvestmentsPage';
 import SoldHoldingsPage from './SoldHoldingsPage';
+import { __resetHideAmountsForTests } from '../hooks/useHideAmounts';
+import { todayInIndia } from '../utils/investments';
 
 const FUND = {
   isin: 'INF000X01AA3', name: 'Sample Fund', symbol: '', kind: 'fund', currency: 'INR', units: '100', cost: null, average_price: null,
@@ -32,7 +34,7 @@ const portfolio = (owner, holdings, start_date = '2026-10-31') => {
     invested: add('invested'), value: add('value'), gain: add('gain'), xirr: holdings[0]?.xirr ?? null,
     absolute_return: holdings[0]?.absolute_return ?? null, incomplete: holdings.some((h) => h.xirr == null),
   };
-  return { owner, start_date, holdings, realised_gain: '0.00', unpriced: 0, ...all, groups: { funds: all, stocks: NOTHING, us: NOTHING } };
+  return { owner, start_date, holdings, realised_gain: '0.00', unpriced: 0, ...all, groups: { funds: all, stocks: NOTHING, us: NOTHING, gold: all } };
 };
 const checks = (values) => ({
   differences: [], mails: [], no_price_source: [], no_composition: [], last_refresh: null, ...values,
@@ -46,7 +48,7 @@ const together = (owners) => portfolio('', owners.flatMap((o) => o.holdings));
 const holds = (...owners) => vi.fn().mockResolvedValue({ usd_inr: null, all: together(owners), owners });
 
 describe('InvestmentsPage', () => {
-  beforeEach(() => { mockApi = createMockApi(); localStorage.clear(); });
+  beforeEach(() => { mockApi = createMockApi(); localStorage.clear(); __resetHideAmountsForTests(); });
 
   it('says so when no cost is known, and that the prices are old', async () => {
     show({ getHoldings: holds(portfolio('Asha', [FUND])) });
@@ -299,6 +301,85 @@ describe('InvestmentsPage', () => {
       await userEvent.type(screen.getByLabelText('Advisorkhoj name of Sample Fund'), ' Sample-Fund ');
       await userEvent.click(screen.getByRole('button', { name: 'Save' }));
       expect(mockApi.updateSecurity).toHaveBeenCalledWith(FUND.isin, { advisorkhoj_name: 'Sample-Fund' });
+    });
+  });
+
+  describe('gold', () => {
+    const GOLD = {
+      ...KNOWN, isin: 'GOLD-24K', name: 'Gold (24 karat)', kind: 'gold', units: '5', price: '11000.00', average_price: '12000.00',
+      invested: '60000.00', value: '55000.00', gain: '-5000.00', xirr: null, absolute_return: '-8.33', first_bought: '2026-10-05',
+    };
+    const PURCHASES = [
+      { id: 7, date: '2026-11-20', grams: '2', amount: '21000.00', price: '10500.00', value: '22000.00', gain: '1000.00', absolute_return: '4.76', xirr: '58.30' },
+      { id: 3, date: '2026-10-05', grams: '3', amount: '39000.00', price: '13000.00', value: null, gain: null, absolute_return: null, xirr: null },
+    ];
+    const household = () => holds(portfolio('Asha', [KNOWN]), portfolio('', [GOLD], null));
+    const openGold = async () => {
+      await userEvent.click((await screen.findAllByRole('button', { name: /^Gold \(24 karat\)/ }))[0]);
+      return screen.getByRole('dialog');
+    };
+
+    it('is of Shared, in grams, and waits for no statement', async () => {
+      show({ getHoldings: household() });
+      const group = await screen.findByRole('region', { name: 'Gold' });
+      expect(within(group).getAllByRole('row')[1]).toHaveTextContent('Gold (24 karat)Shared₹11,000.00 a gram5 g₹60,000₹55,000−₹5,000');
+      expect(group).toHaveTextContent('IBJA rate for 999 gold, without GST and making charges.');
+      expect(screen.queryByText(/first monthly statement/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add gold' })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Combined' }));
+      await userEvent.click(screen.getByRole('option', { name: 'Shared' }));
+      expect(screen.getByRole('region', { name: 'Total' })).toHaveTextContent('₹55,000');
+      expect(screen.queryByRole('region', { name: 'Mutual funds' })).not.toBeInTheDocument();
+    });
+
+    it('is picked by an address with a blank owner, not by one without', async () => {
+      show({ getHoldings: household() }, InvestmentsPage, '/investments?owner=');
+      expect(await screen.findByRole('button', { name: 'Shared' })).toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Mutual funds' })).not.toBeInTheDocument();
+    });
+
+    it('lists its purchases, and deletes one after a question', async () => {
+      show({ getHoldings: household(), getGoldPurchases: vi.fn().mockResolvedValue({ purchases: PURCHASES }) });
+      const dialog = await openGold();
+      const items = await within(dialog).findAllByRole('listitem');
+      expect(items[0]).toHaveTextContent('2 g₹22,00020 Nov 2026 · Paid ₹21,000+₹1,000XIRR +58.3%');
+      expect(items[1]).toHaveTextContent('3 gNo price yet5 Oct 2026 · Paid ₹39,000XIRR –');
+      expect(mockApi.getSecurityTrades).not.toHaveBeenCalled();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete the purchase of 20 Nov 2026' }));
+      expect(mockApi.deleteGoldPurchase).not.toHaveBeenCalled();
+      const question = screen.getAllByRole('dialog')[1];
+      expect(question).toHaveTextContent('2 g bought on 20 Nov 2026 for ₹21,000.');
+      await userEvent.click(within(question).getByRole('button', { name: 'Delete' }));
+      expect(mockApi.deleteGoldPurchase).toHaveBeenCalledWith(7);
+      await waitFor(() => expect(mockApi.getHoldings).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(mockApi.getGoldPurchases).toHaveBeenCalledTimes(2));
+    });
+
+    it('is hidden with the other amounts, its percentages are not', async () => {
+      show({ getHoldings: household(), getGoldPurchases: vi.fn().mockResolvedValue({ purchases: PURCHASES }) });
+      await userEvent.click(await screen.findByRole('button', { name: 'Hide amounts' }));
+      const dialog = await openGold();
+      expect(await within(dialog).findByText('+58.3%')).toBeInTheDocument();
+      expect(document.body).not.toHaveTextContent(/₹\d|\d g\b/);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete the purchase of 20 Nov 2026' }));
+      expect(document.body).not.toHaveTextContent(/₹\d|\d g\b/);
+    });
+
+    it('is added without any holdings, and says what the server says', async () => {
+      const known = 'a purchase of the same date, grams and amount is there already';
+      show({ addGoldPurchase: vi.fn().mockRejectedValueOnce(new Error(known)).mockResolvedValue(PURCHASES[1]) });
+      await userEvent.click(await screen.findByRole('button', { name: 'Add gold' }));
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+      await userEvent.type(within(dialog).getByLabelText('Grams'), '2.5');
+      await userEvent.type(within(dialog).getByLabelText('Amount paid'), '30000');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(known);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+      expect(mockApi.addGoldPurchase).toHaveBeenLastCalledWith({ date: todayInIndia(), grams: '2.5', amount: '30000' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(mockApi.getHoldings).toHaveBeenCalledTimes(2);
+      expect(await screen.findByText(/to get its price now/)).toBeInTheDocument();
     });
   });
 

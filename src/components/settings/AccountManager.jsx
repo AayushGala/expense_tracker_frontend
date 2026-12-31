@@ -19,7 +19,9 @@ function InvestmentsSwitch({ checked, onChange, owner, disabled }) {
       <div className="flex-1 min-w-0">
         <p className="text-[13px] font-medium text-gray-700">Value from Investments</p>
         <p className="text-xs text-gray-400 mt-0.5">
-          Net worth counts this account at what {owner ? `${owner}’s` : 'its owner’s'} investments are worth today, not at the money put in.
+          {owner
+            ? `Net worth counts this account at what ${owner}’s investments are worth today, not at the money put in.`
+            : 'Without an owner, net worth counts this account at the value of the shared gold, not at the money put in.'}
         </p>
       </div>
       <Toggle checked={checked} onClick={() => onChange(!checked)} disabled={disabled} label="Value from Investments" />

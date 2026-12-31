@@ -166,6 +166,7 @@ function valuesFromInitialData(initialData) {
   if (initialData.settle_type) v.settle_type = initialData.settle_type;
   if (initialData.person_name != null) v.person_name = initialData.person_name;
   if (initialData.receivable_account_id) v.receivable_account_id = String(initialData.receivable_account_id);
+  if (initialData.gold_grams != null) v.gold_grams = String(initialData.gold_grams);
   if (initialData.for_category_id) v.for_category_id = String(initialData.for_category_id);
 
   // ExpenseForm splits beneficiary into a type + custom-text pair; IncomeForm
@@ -446,6 +447,7 @@ export default function TransactionForm() {
     } catch (err) {
       console.error('TransactionForm: submit failed', err);
       toast.error(err.message || 'Failed to save transaction.');
+      if (err.fields?.gold_grams) dispatch({ type: 'SET_ERRORS', errors: { gold_grams: err.fields.gold_grams } });
       dispatch({ type: 'SUBMITTING', value: false });
     }
   }

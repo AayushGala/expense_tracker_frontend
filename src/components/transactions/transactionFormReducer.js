@@ -20,6 +20,7 @@ const SHARED_FIELDS = [
   'beneficiary',
   'beneficiary_type',
   'custom_beneficiary',
+  'gold_grams', // sent only for an investment into the gold account
 ];
 
 // Account-direction fields are carried via carryAccount() with semantic
@@ -67,6 +68,7 @@ export const FIELD_DEFAULTS = {
   receivable_account_id: '',
   // Paid for them: what it was for (kept on the transaction, not spending).
   for_category_id: '',
+  gold_grams: '',
 };
 
 function todayIso() {

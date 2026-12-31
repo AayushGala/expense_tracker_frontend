@@ -6,6 +6,7 @@ import { useApiResource } from '../../hooks/useApiResource';
 import api from '../../api/client';
 import { isDateClosed } from '../../utils/bookClose';
 import { beneficiaryLabel, formatDate, otherBeneficiary, formatINR, transactionTitle } from '../../utils/formatters';
+import { formatUnits } from '../../utils/investments';
 import { D, sum } from '../../utils/money';
 import { momentLabel, senderName } from '../../utils/orders';
 import Badge from '../common/Badge';
@@ -156,6 +157,7 @@ export default function TransactionDetail({
     personName && { label: 'Person', value: personName },
     fromName && { label: 'From Account', value: fromName },
     toName && { label: 'To Account', value: toName },
+    t.gold_grams != null && { label: 'Gold', value: `${formatUnits(t.gold_grams)} g` },
     category_id && { label: 'Category', value: categoryMap.get(category_id)?.name ?? categoryName ?? category_id },
     beneficiary && { label: 'Beneficiary', value: beneficiaryLabel(beneficiary) },
     platform && { label: 'Platform', value: platform },

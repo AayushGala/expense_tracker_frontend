@@ -7,6 +7,7 @@ import { useApiResource } from '../../hooks/useApiResource';
 import { usePeople } from '../../hooks/useReportData';
 import CalendarPicker from '../common/CalendarPicker';
 import Select from '../common/Select';
+import GramsField from '../forms/GramsField';
 import PersonInput from '../forms/PersonInput';
 import OrderReview from '../orders/OrderReview';
 import PaymentOrder from '../orders/PaymentOrder';
@@ -14,7 +15,9 @@ import SMSStatusBadge from './SMSStatusBadge';
 import {
   inputClass, labelClass, errorClass, accountOption, categoryOptions,
 } from '../../utils/formStyles';
+import { takesGrams } from '../../utils/accounts';
 import { beneficiaryLabel, formatDate, formatINR } from '../../utils/formatters';
+import { formatUnits } from '../../utils/investments';
 import { isOrder } from '../../utils/orders';
 import { sourceLabel } from '../../utils/sms';
 import { D, round2 } from '../../utils/money';
@@ -67,6 +70,7 @@ function initialStateFromSms(sms) {
       category_id: String(sms?.parsed_category_id ?? ''),
       ...deriveBeneficiaryFields(''),  // beneficiary is user-only; start at 'self'
       notes: '',
+      gold_grams: '',
     },
     errors: {},
     submitting: false,
@@ -198,6 +202,8 @@ function PaymentDrawer({ sms, onSuccess, onClose, onViewLinkedTransaction }) {
     [categories, values.type],
   );
 
+  const isForGold = takesGrams(values, accounts);
+
   function setField(name, value) {
     dispatch({ type: 'SET_FIELD', name, value });
   }
@@ -249,13 +255,15 @@ function PaymentDrawer({ sms, onSuccess, onClose, onViewLinkedTransaction }) {
     if (TYPES_WITH_CATEGORY.has(values.type)) {
       payload.category_id = parseInt(values.category_id, 10);
     }
+    if (isForGold && values.gold_grams.trim()) payload.gold_grams = values.gold_grams.trim();
     try {
       await confirmSMS(sms.id, payload);
       toast.success('Message confirmed as a transaction');
       onSuccess?.();
     } catch (err) {
       const msg = err.message || 'Failed to confirm message.';
-      dispatch({ type: 'SET_ERRORS', errors: { submit: msg } });
+      const grams = err.fields?.gold_grams;
+      dispatch({ type: 'SET_ERRORS', errors: grams ? { gold_grams: grams } : { submit: msg } });
       toast.error(msg);
     } finally {
       dispatch({ type: 'SUBMITTING', value: false });
@@ -300,6 +308,7 @@ function PaymentDrawer({ sms, onSuccess, onClose, onViewLinkedTransaction }) {
     };
     if (TYPES_WITH_FROM_ACCOUNT.has(values.type)) dialogValues.from_account_id = values.from_account_id;
     if (TYPES_WITH_TO_ACCOUNT.has(values.type)) dialogValues.to_account_id = values.to_account_id;
+    if (isForGold) dialogValues.gold_grams = values.gold_grams;
     onClose?.();
     navigate(`/transactions/new?from_sms=${sms.id}`, { state: { smsDialogValues: dialogValues } });
   }
@@ -454,6 +463,12 @@ function PaymentDrawer({ sms, onSuccess, onClose, onViewLinkedTransaction }) {
             </div>
           )}
 
+          {isForGold && (
+            <div className="mb-4">
+              <GramsField value={values.gold_grams} onChange={(v) => setField('gold_grams', v)} error={errors.gold_grams} />
+            </div>
+          )}
+
           {/* Category — only for expense/income */}
           {TYPES_WITH_CATEGORY.has(values.type) && (
             <div className="mb-4">
@@ -580,6 +595,7 @@ function LinkedTransaction({ txn, loading, accountMap }) {
         <ParsedRow label="Amount" value={txn.amount ? formatINR(txn.amount) : '—'} />
         <ParsedRow label="From Account" value={accountName(fromEntry)} />
         <ParsedRow label="To Account" value={accountName(toEntry)} />
+        {txn.gold_grams != null && <ParsedRow label="Gold" value={`${formatUnits(txn.gold_grams)} g`} />}
         <ParsedRow label="Category" value={txn.category_name || (txn.category_names ?? []).join(', ') || '—'} />
         <ParsedRow label="Date" value={txn.date || '—'} />
         <ParsedRow label="Beneficiary" value={beneficiaryLabel(txn.beneficiary) || '—'} />

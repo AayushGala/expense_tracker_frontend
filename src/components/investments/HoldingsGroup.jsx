@@ -8,8 +8,11 @@ import {
 } from '../../utils/investments';
 import { D } from '../../utils/money';
 
-/** The holdings of one of the groups: a table, and on a small screen a list. */
-export default function HoldingsGroup({ group, dollar, sort, onSort, onOpen, ...shown }) {
+/**
+ * The holdings of one of the groups: a table, and on a small screen a list.
+ * `hint` says what is missing in it; a press opens its first holding.
+ */
+export default function HoldingsGroup({ group, dollar, sort, onSort, onOpen, hint, ...shown }) {
   const { mode, hidden } = shown;
   const rows = sortRows(group.total.rows, sort, mode);
   const keyOf = (h) => `${h.owner}:${h.isin}`;
@@ -26,6 +29,11 @@ export default function HoldingsGroup({ group, dollar, sort, onSort, onOpen, ...
             </p>
           )}
           {group.key === 'gold' && <p className="text-xs text-gray-400">{GOLD_NOTE}</p>}
+          {hint && (
+            <button type="button" onClick={() => onOpen(rows[0])} className="w-full pt-1 text-left text-xs font-medium text-amber-700 hover:underline">
+              {hint}
+            </button>
+          )}
         </div>
 
         <table className="hidden w-full table-fixed tabular-nums lg:table">

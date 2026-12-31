@@ -153,6 +153,8 @@ const api = {
   // The orders a person may give to a transaction: free ones, and those of
   // other transactions (`linked_to`).
   getOrdersFor: (id) => request('GET', `/api/transactions/${id}/orders`),
+  // How many grams of gold a payment into the gold account bought; '' for none.
+  setGoldGrams: (id, grams) => request('PUT', `/api/transactions/${id}/gold_grams`, { gold_grams: grams }),
   getTransactionTags: () => request('GET', '/api/transactions/tags'),
   getTransactionPlatforms: () => request('GET', '/api/transactions/platforms'),
   getTransactionSummary: report('/api/transactions/summary'),
@@ -198,8 +200,10 @@ const api = {
   updateSecurity: (isin, changes) =>
     request('PUT', `/api/investments/securities/${encodeURIComponent(isin)}`, changes),
 
-  // Physical gold, which the household owns together. A purchase is
-  // { date, grams, amount }; there is no change of one, only taking it back.
+  // Physical gold, which the household owns together. A purchase follows its
+  // payment (`transaction_id`), or is entered by hand: { date, grams, amount },
+  // which can only be taken back. `without_grams` has the payments that do not
+  // say what they bought.
   getGoldPurchases: () => request('GET', '/api/investments/gold/purchases'),
   addGoldPurchase: (purchase) => request('POST', '/api/investments/gold/purchases', purchase),
   deleteGoldPurchase: (id) => request('DELETE', `/api/investments/gold/purchases/${id}`),

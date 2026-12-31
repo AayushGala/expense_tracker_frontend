@@ -11,6 +11,8 @@ import AccountPicker from '../components/forms/AccountPicker';
 import AmountInput from '../components/forms/AmountInput';
 import CategoryPicker from '../components/forms/CategoryPicker';
 import DateField from '../components/forms/DateField';
+import GramsField from '../components/forms/GramsField';
+import { takesGrams } from '../utils/accounts';
 import { inputClass, labelClass } from '../utils/formStyles';
 import { beneficiaryLabel, transactionTypeLabel } from '../utils/formatters';
 import { isDateClosed } from '../utils/bookClose';
@@ -315,6 +317,7 @@ function ReviewCard({ sms, onSmsUpdated, onIgnored, onOrderRemoved }) {
   const [txn, setTxn] = useState(null);
   const [values, setValues] = useState(() => (isLinked ? null : valuesFromParsedSms(sms)));
   const [busy, setBusy] = useState(false);
+  const [gramsError, setGramsError] = useState('');
   // Possible duplicates: same amount+direction ±1 day on any account. The
   // detail endpoint computes them; dismissing shows the normal confirm form.
   const [duplicates, setDuplicates] = useState([]);
@@ -360,7 +363,7 @@ function ReviewCard({ sms, onSmsUpdated, onIgnored, onOrderRemoved }) {
   async function saveTxn(nextValues) {
     setBusy(true);
     try {
-      const payload = buildTransactionPayload(nextValues);
+      const payload = buildTransactionPayload(nextValues, accounts);
       const updated = await api.updateTransaction(txn.id, payload);
       setTxn(updated);
       setValues(valuesFromTransaction(updated));
@@ -368,6 +371,11 @@ function ReviewCard({ sms, onSmsUpdated, onIgnored, onOrderRemoved }) {
       toast.success('Saved');
     } catch (err) {
       toast.error(err.message);
+      if (err.fields?.gold_grams) {
+        // What was typed stays, with what is wrong beside it.
+        setGramsError(err.fields.gold_grams);
+        return;
+      }
       // Reset to the server's state so the card never shows unsaved values.
       setValues(valuesFromTransaction(txn));
     } finally {
@@ -379,6 +387,7 @@ function ReviewCard({ sms, onSmsUpdated, onIgnored, onOrderRemoved }) {
   function changeField(name, value, { autosave } = {}) {
     const next = { ...values, [name]: value };
     setValues(next);
+    setGramsError('');
     if (isLinked && autosave && txn) saveTxn(next);
   }
 
@@ -389,10 +398,11 @@ function ReviewCard({ sms, onSmsUpdated, onIgnored, onOrderRemoved }) {
   async function handleConfirm() {
     setBusy(true);
     try {
-      const created = await confirmSMS(sms.id, buildConfirmPayload(values));
+      const created = await confirmSMS(sms.id, buildConfirmPayload(values, accounts));
       toast.success('Transaction created');
       onSmsUpdated({ id: sms.id, status: 'confirmed', transaction_id: created.id });
     } catch (err) {
+      setGramsError(err.fields?.gold_grams ?? '');
       toast.error(err.message);
     } finally {
       setBusy(false);
@@ -558,6 +568,17 @@ function ReviewCard({ sms, onSmsUpdated, onIgnored, onOrderRemoved }) {
                 accounts={usableAccounts}
                 onChange={(accountId) => changeField('to_account_id', accountId, { autosave: true })}
               />
+            )}
+
+            {takesGrams(values, accounts) && (
+              <div onBlur={commitField}>
+                <GramsField
+                  id={`review-grams-${sms.id}`}
+                  value={values.gold_grams}
+                  onChange={(grams) => changeField('gold_grams', grams)}
+                  error={gramsError}
+                />
+              </div>
             )}
 
             {TYPES_WITH_CATEGORY.has(cardType) && (

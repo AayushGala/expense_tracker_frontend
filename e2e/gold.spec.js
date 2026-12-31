@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 import {
-  addGold, clearInvestments, createAccount, createTransfer, deleteAccount, getAccounts, resetState, seedInvestments, setOwners, todayISO,
+  addGold, clearInvestments, createAccount, createInvestment, createTransfer, deleteAccount, fakeParse, getAccounts, getMessage,
+  getTransaction, listTransactions, postSMS, resetState, seedInvestments, setOwners, todayISO,
 } from './helpers/api.js';
+import { pickFromDropdown } from './helpers/ui.js';
 
 // Invented prices and amounts. The price of gold is one that is stored, as after a refresh.
 const FUND = 'INF879O01027';
@@ -34,8 +36,8 @@ const seedWithFund = () => seedInvestments({
 });
 
 async function fillGold(page, grams, amount) {
-  const form = page.getByRole('dialog').filter({ has: page.getByLabel('Grams') });
-  await form.getByLabel('Grams').fill(grams);
+  const form = page.getByRole('dialog').filter({ has: page.getByLabel('Grams', { exact: true }) });
+  await form.getByLabel('Grams', { exact: true }).fill(grams);
   await form.getByLabel('Amount paid').fill(amount);
   await form.getByRole('button', { name: 'Save', exact: true }).click();
   return form;
@@ -147,4 +149,122 @@ test('an account without an owner counts at the value of the gold', async ({ pag
   await page.keyboard.press('Escape');
   await page.getByRole('link', { name: 'Accounts', exact: true }).first().click();
   await expect(main.getByText('Net Worth').locator('../..')).toContainText('₹22,000.00');
+});
+
+test.describe('a payment into the gold account', () => {
+  let goldId;
+  let bankId;
+  test.beforeEach(async () => {
+    seedInvestments({ securities: [GOLD] });
+    goldId = (await createAccount({ name: ACCOUNT, type: 'asset', isValued: true })).id;
+    bankId = (await getAccounts()).find((a) => a.name === 'HDFC Savings').id;
+  });
+
+  const gramsOf = async () => (await listTransactions()).map((t) => t.gold_grams);
+  const gold = (page) => page.getByRole('region', { name: 'Gold', exact: true });
+
+  test('buys gold in one step, and the purchase follows it', async ({ page }) => {
+    await page.goto('/transactions/new?type=investment');
+    await page.getByLabel('Amount', { exact: true }).fill('46000');
+    await pickFromDropdown(page, page.getByRole('button', { name: 'Select source account' }), /HDFC Savings/);
+    const grams = page.getByLabel('Grams', { exact: true });
+    await pickFromDropdown(page, page.getByRole('button', { name: 'Select investment account' }), /Zerodha/);
+    await expect(grams).toHaveCount(0);
+    await pickFromDropdown(page, page.getByRole('main').getByRole('button', { name: 'Zerodha' }), ACCOUNT);
+    await expect(page.getByText('The gold purchase is made from this payment.')).toBeVisible();
+    await grams.fill('four');
+    await page.getByRole('button', { name: 'Save Investment' }).click();
+    await expect(page.getByRole('alert')).toContainText('must be a number');
+    await grams.fill('4');
+    await page.getByRole('button', { name: 'Save Investment' }).click();
+    await expect(page.getByText('Transaction saved')).toBeVisible();
+    expect(await gramsOf()).toEqual(['4']);
+
+    await page.goto('/investments');
+    await expect(gold(page).getByRole('row').nth(1)).toContainText('4 g₹46,000₹48,000');
+    await gold(page).getByRole('row').nth(1).click();
+    const purchase = page.getByRole('region', { name: 'Purchases' }).getByRole('listitem');
+    await expect(purchase).toContainText('4 g');
+    await expect(purchase.getByRole('button', { name: /Delete/ })).toHaveCount(0);
+
+    // Its amount changes at the payment, and the grams are there still.
+    await purchase.getByRole('link', { name: /^Open the payment/ }).click();
+    await expect(grams).toHaveValue('4');
+    await page.getByLabel('Amount', { exact: true }).fill('47000');
+    await page.getByRole('button', { name: 'Update Investment' }).click();
+    await expect(page).toHaveURL(/\/investments/);
+    await expect(gold(page).getByRole('row').nth(1)).toContainText('4 g₹47,000₹48,000+₹1,000');
+
+    // Without grams it is a payment only.
+    await gold(page).getByRole('row').nth(1).click();
+    await purchase.getByRole('link', { name: /^Open the payment/ }).click();
+    await grams.fill('');
+    await page.getByRole('button', { name: 'Update Investment' }).click();
+    await expect(page.getByRole('button', { name: '1 payment for gold without grams' })).toBeVisible();
+    await expect(gold(page)).toHaveCount(0);
+    expect(await gramsOf()).toEqual([null]);
+  });
+
+  test('without grams is told, and gets them', async ({ page }) => {
+    await addGold({ date: todayISO(200), grams: '1', amount: '11000' });
+    const { id } = await createInvestment({ amount: '37000', fromAccountId: bankId, toAccountId: goldId, date: todayISO(20) });
+    await page.goto('/investments');
+    await gold(page).getByRole('button', { name: '1 payment for gold without grams' }).click();
+    const waiting = page.getByRole('region', { name: 'Payments without grams' });
+    await expect(waiting).toContainText(`${dayWords(todayISO(20))} · Paid ₹37,000`);
+    await waiting.getByRole('button', { name: /^Add grams/ }).click();
+    await waiting.getByLabel(/^Grams bought/).fill('3');
+    await waiting.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(waiting).toHaveCount(0);
+    const purchases = page.getByRole('region', { name: 'Purchases' }).getByRole('listitem');
+    await expect(purchases).toHaveCount(2);
+    await expect(purchases.first()).toContainText('3 g₹36,000');
+    // The one of the payment is changed there, the other one is entered by hand.
+    await expect(purchases.first().getByRole('link', { name: /^Open the payment/ })).toBeVisible();
+    await expect(purchases.first().getByRole('button', { name: /^Delete/ })).toHaveCount(0);
+    await expect(purchases.last().getByRole('button', { name: /^Delete/ })).toBeVisible();
+    expect((await getTransaction(id)).gold_grams).toBe('3');
+  });
+
+  const seedMail = async () => {
+    const { id } = await postSMS({ sender: 'alerts@bank.example', body: 'Rs 25000 spent at a jeweller', receivedAt: new Date().toISOString() });
+    return fakeParse(id, {
+      source: 'email', status: 'parsed', parsed_type: 'investment', parsed_direction: 'debit', parsed_amount: '25000.00',
+      parsed_account_id: bankId, parsed_to_account_id: goldId, parsed_date: todayISO(),
+    });
+  };
+
+  test('takes the grams when its mail is confirmed in the list', async ({ page }) => {
+    const mail = await seedMail();
+    await page.goto('/sms');
+    await page.getByRole('table').getByText('Rs 25000 spent at a jeweller').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Grams', { exact: true }).fill('two');
+    await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('must be a number');
+    await dialog.getByLabel('Grams', { exact: true }).fill('2');
+    await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(page.getByText('Message confirmed as a transaction')).toBeVisible();
+    expect(await gramsOf()).toEqual(['2']);
+    expect((await getMessage(mail.id)).status).toBe('confirmed');
+  });
+
+  test('takes the grams on the review card, and changes them there', async ({ page }) => {
+    await seedMail();
+    await page.goto('/sms/review');
+    const grams = page.getByLabel('Grams', { exact: true });
+    await grams.fill('2');
+    await page.getByRole('button', { name: 'Confirm transaction' }).click();
+    await expect(page.getByText('Transaction created')).toBeVisible();
+    await expect(page.getByText('Changes save automatically')).toBeVisible();
+    await expect(grams).toHaveValue('2');
+    expect(await gramsOf()).toEqual(['2']);
+    await grams.fill('x');
+    await grams.blur();
+    await expect(page.getByRole('alert')).toContainText('must be a number');
+    await grams.fill('2.5');
+    await grams.blur();
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+    expect(await gramsOf()).toEqual(['2.5']);
+  });
 });

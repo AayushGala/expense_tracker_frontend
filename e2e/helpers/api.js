@@ -272,11 +272,13 @@ export async function getAccounts() {
 }
 
 // type: asset, liability or receivable.
-export async function createAccount({ name, type, owner = '' }) {
+export async function createAccount({ name, type, owner = '', isValued = false }) {
   const { account_types: types } = await getJSON('/api/bootstrap');
   const res = await apiFetch('/api/accounts', {
     method: 'POST',
-    body: JSON.stringify({ name, owner, type_id: types.find((t) => t.name === type).id }),
+    body: JSON.stringify({
+      name, owner, type_id: types.find((t) => t.name === type).id, ...(isValued && { valued_by_investments: true }),
+    }),
   });
   return res.json();
 }
@@ -337,6 +339,14 @@ export async function createTransfer({ amount, fromAccountId, toAccountId, date 
   const res = await apiFetch('/api/transactions', {
     method: 'POST',
     body: JSON.stringify({ type: 'transfer', date, amount, from_account_id: fromAccountId, to_account_id: toAccountId }),
+  });
+  return res.json();
+}
+
+export async function createInvestment({ amount, fromAccountId, toAccountId, date = todayISO() }) {
+  const res = await apiFetch('/api/transactions', {
+    method: 'POST',
+    body: JSON.stringify({ type: 'investment', date, amount, from_account_id: fromAccountId, to_account_id: toAccountId }),
   });
   return res.json();
 }

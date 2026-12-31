@@ -13,6 +13,7 @@ import HoldingsGroup from '../components/investments/HoldingsGroup';
 import InvestmentsSummary from '../components/investments/InvestmentsSummary';
 import NeedsAttention from '../components/investments/NeedsAttention';
 import OwnerPicker from '../components/investments/OwnerPicker';
+import PaymentsWithoutGrams from '../components/investments/PaymentsWithoutGrams';
 import ValueChart from '../components/investments/ValueChart';
 import ViewTabs, { VIEWS } from '../components/investments/ViewTabs';
 import { useToast } from '../context/ToastContext';
@@ -33,6 +34,7 @@ export default function InvestmentsPage() {
   const [sort, setSort] = useState({ key: 'value', isAscending: false });
   const [opened, setOpened] = useState(null); // { owner, isin }
   const [isAddingGold, setIsAddingGold] = useState(false);
+  const [isAddingGrams, setIsAddingGrams] = useState(false);
   const [params, setParams] = useSearchParams();
   const pickedOwner = params.get('owner'); // null: everyone, '': what is shared
   const view = VIEWS.some((v) => v.key === params.get('view')) ? params.get('view') : 'holdings';
@@ -42,6 +44,7 @@ export default function InvestmentsPage() {
   const { data, error } = useApiResource(() => api.getHoldings(), [version]);
   const { data: history } = useApiResource(() => api.getValuations(), [version]);
   const { data: sales } = useApiResource(() => api.getSoldHoldings(), [version]);
+  const gold = useApiResource(() => api.getGoldPurchases(), [version]);
   const { data: checks, error: checksError } = useApiResource(() => api.getInvestmentChecks(), [version]);
 
   const holders = useMemo(() => (data?.owners ?? []).filter((o) => o.holdings.length > 0), [data]);
@@ -68,6 +71,9 @@ export default function InvestmentsPage() {
   const priceDate = commonPriceDate(holdings);
   const sourceless = new Set(found.symbols.map((s) => s.isin));
   const hasGold = holders.some((o) => o.holdings.some(isGold));
+  const withoutGrams = gold.data?.without_grams ?? [];
+  const goldHint = withoutGrams.length > 0
+    && `${withoutGrams.length === 1 ? '1 payment' : `${withoutGrams.length} payments`} for gold without grams`;
   // US stocks and gold are in no statement, so they do not wait for one.
   const waiting = shown
     .filter((o) => !o.start_date && o.owner && o.holdings.some((h) => h.currency !== 'USD'))
@@ -235,6 +241,7 @@ export default function InvestmentsPage() {
               <HoldingsGroup
                 key={group.key}
                 group={group}
+                hint={group.key === 'gold' && goldHint}
                 dollar={dollar}
                 sort={sort}
                 onSort={(key) => setSort(nextSort(sort, key))}
@@ -262,13 +269,20 @@ export default function InvestmentsPage() {
 
       {/* The next purchases are added where the gold is. */}
       {data && !isAllocation && !hasGold && owner == null && (
-        <button
-          type="button"
-          onClick={() => setIsAddingGold(true)}
-          className="mx-auto block rounded-xl px-4 py-2 text-sm text-gray-500 transition-colors hover:text-gray-800"
-        >
-          Add gold
-        </button>
+        <div className="flex flex-wrap justify-center text-sm">
+          {goldHint && (
+            <button type="button" onClick={() => setIsAddingGrams(true)} className="rounded-xl px-4 py-2 font-medium text-amber-700 hover:underline">
+              {goldHint}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsAddingGold(true)}
+            className="rounded-xl px-4 py-2 text-gray-500 transition-colors hover:text-gray-800"
+          >
+            Add gold
+          </button>
+        </div>
       )}
 
       <Modal isOpen={Boolean(openHolding)} onClose={() => setOpened(null)} title={openHolding?.name || openHolding?.isin}>
@@ -276,7 +290,7 @@ export default function InvestmentsPage() {
           <HoldingDetail
             holding={openHolding}
             mode={mode}
-            version={version}
+            gold={gold}
             sourceless={sourceless}
             money={money}
             hidden={hidden}
@@ -284,6 +298,10 @@ export default function InvestmentsPage() {
             onChanged={reload}
           />
         )}
+      </Modal>
+
+      <Modal isOpen={isAddingGrams} onClose={() => setIsAddingGrams(false)} title="Gold">
+        <PaymentsWithoutGrams payments={withoutGrams} money={money} onChanged={() => { setIsAddingGrams(false); reload(); }} />
       </Modal>
 
       <Modal isOpen={isAddingGold} onClose={() => setIsAddingGold(false)} title="Add gold">

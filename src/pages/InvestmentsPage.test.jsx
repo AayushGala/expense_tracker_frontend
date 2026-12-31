@@ -355,6 +355,33 @@ describe('InvestmentsPage', () => {
       await waitFor(() => expect(mockApi.getGoldPurchases).toHaveBeenCalledTimes(2));
     });
 
+    it('of a payment is not deleted here but opened, and the payments without grams can say them', async () => {
+      const without_grams = [{ transaction_id: 88, date: '2026-10-12', amount: '26000.00' }];
+      show({
+        getHoldings: household(),
+        getGoldPurchases: vi.fn().mockResolvedValueOnce({ purchases: [{ ...PURCHASES[0], transaction_id: 77 }, PURCHASES[1]], without_grams })
+          .mockResolvedValue({ purchases: PURCHASES }),
+        setGoldGrams: vi.fn()
+          .mockRejectedValueOnce(Object.assign(new Error('gold_grams: no'), { fields: { gold_grams: 'the grams must be a number' } }))
+          .mockResolvedValue({}),
+      });
+      await userEvent.click(await screen.findByRole('button', { name: '1 payment for gold without grams' }));
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByRole('link', { name: 'Open the payment of 20 Nov 2026' })).toHaveAttribute('href', '/transactions/77/edit');
+      expect(within(dialog).getAllByRole('button', { name: /^Delete the purchase/ })).toHaveLength(1);
+
+      const block = within(dialog).getByRole('region', { name: 'Payments without grams' });
+      expect(block).toHaveTextContent('12 Oct 2026 · Paid ₹26,000');
+      await userEvent.click(within(block).getByRole('button', { name: /^Add grams/ }));
+      await userEvent.type(within(block).getByLabelText('Grams bought on 12 Oct 2026'), '2');
+      await userEvent.click(within(block).getByRole('button', { name: 'Save' }));
+      expect(await within(block).findByText('the grams must be a number')).toBeInTheDocument();
+      await userEvent.click(within(block).getByRole('button', { name: 'Save' }));
+      expect(mockApi.setGoldGrams).toHaveBeenLastCalledWith(88, '2');
+      await waitFor(() => expect(screen.queryByText(/without grams/i)).not.toBeInTheDocument());
+      expect(mockApi.getHoldings).toHaveBeenCalledTimes(2);
+    });
+
     it('is hidden with the other amounts, its percentages are not', async () => {
       show({ getHoldings: household(), getGoldPurchases: vi.fn().mockResolvedValue({ purchases: PURCHASES }) });
       await userEvent.click(await screen.findByRole('button', { name: 'Hide amounts' }));

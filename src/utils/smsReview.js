@@ -1,3 +1,4 @@
+import { takesGrams } from './accounts';
 import { joinTags, splitTags } from './tags';
 // Helpers for the SMS review flow (/sms/review): windowing, deriving editable
 // form values from an existing transaction's entries, and building API
@@ -66,6 +67,7 @@ export function valuesFromTransaction(txn) {
     fee_category_id: '',
     bonus: '',
     bonus_category_id: '',
+    gold_grams: txn.gold_grams ?? '',
     source_transaction_id: txn.source_transaction_id ? String(txn.source_transaction_id) : '',
   };
 
@@ -100,8 +102,9 @@ function putInt(payload, key, value) {
 
 // Full PUT payload for editing a linked transaction. Text fields are always
 // present (a PUT replaces the transaction), structural fields only when set
-// so validation errors are precise. The server derives the owner.
-export function buildTransactionPayload(values) {
+// so validation errors are precise. The server derives the owner. `accounts` tell
+// whether it is for gold: only then are the grams sent, and empty takes them away.
+export function buildTransactionPayload(values, accounts = []) {
   const payload = {
     type: values.type,
     date: values.date,
@@ -123,13 +126,14 @@ export function buildTransactionPayload(values) {
     payload.bonus = String(values.bonus);
     putInt(payload, 'bonus_category_id', values.bonus_category_id);
   }
+  if (takesGrams(values, accounts)) payload.gold_grams = String(values.gold_grams ?? '').trim() || null;
   if (values.source_transaction_id) putInt(payload, 'source_transaction_id', values.source_transaction_id);
   return payload;
 }
 
 // Confirm payload for an unlinked message. Empty values are omitted so the
 // server falls back to what was parsed.
-export function buildConfirmPayload(values) {
+export function buildConfirmPayload(values, accounts = []) {
   const payload = { type: values.type };
   if (values.amount) payload.amount = String(values.amount);
   if (values.date) payload.date = values.date;
@@ -138,6 +142,7 @@ export function buildConfirmPayload(values) {
   if (TYPES_WITH_CATEGORY.has(values.type)) putInt(payload, 'category_id', values.category_id);
   if (values.beneficiary) payload.beneficiary = values.beneficiary;
   if (values.notes) payload.notes = values.notes;
+  if (takesGrams(values, accounts) && values.gold_grams?.trim()) payload.gold_grams = values.gold_grams.trim();
   return payload;
 }
 
@@ -157,5 +162,6 @@ export function valuesFromParsedSms(sms, today = new Date()) {
     category_id: sms.parsed_category_id ? String(sms.parsed_category_id) : '',
     beneficiary: 'self',
     notes: '',
+    gold_grams: '',
   };
 }

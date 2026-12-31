@@ -151,3 +151,25 @@ describe('valuesFromParsedSms', () => {
     expect(values.type).toBe('income');
   });
 });
+
+describe('the grams of gold', () => {
+  const accounts = [{ id: 5, type: 'asset', owner: '', is_active: true, valued_by_investments: true }, { id: 6, type: 'asset', owner: '' }];
+  const values = { type: 'investment', date: '2026-07-01', amount: '33000', from_account_id: '1', to_account_id: '5', gold_grams: ' 3 ' };
+
+  it('are read from a transaction', () => {
+    expect(valuesFromTransaction({ type: 'investment', entries: [], gold_grams: '3' }).gold_grams).toBe('3');
+    expect(valuesFromTransaction({ type: 'investment', entries: [], gold_grams: null }).gold_grams).toBe('');
+  });
+
+  it('are sent for the gold account, and empty takes them away from a transaction', () => {
+    expect(buildConfirmPayload(values, accounts).gold_grams).toBe('3');
+    expect(buildConfirmPayload({ ...values, gold_grams: '' }, accounts)).not.toHaveProperty('gold_grams');
+    expect(buildTransactionPayload(values, accounts).gold_grams).toBe('3');
+    expect(buildTransactionPayload({ ...values, gold_grams: '' }, accounts).gold_grams).toBeNull();
+  });
+
+  it('are not sent for any other account', () => {
+    expect(buildConfirmPayload({ ...values, to_account_id: '6' }, accounts)).not.toHaveProperty('gold_grams');
+    expect(buildTransactionPayload({ ...values, to_account_id: '6' }, accounts)).not.toHaveProperty('gold_grams');
+  });
+});

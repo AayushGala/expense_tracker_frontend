@@ -2,6 +2,8 @@ import { useData } from '../../context/DataContext';
 import AmountInput from '../forms/AmountInput';
 import AccountPicker from '../forms/AccountPicker';
 import DateField from '../forms/DateField';
+import GramsField from '../forms/GramsField';
+import { takesGrams } from '../../utils/accounts';
 import { inputClass, labelClass } from '../../utils/formStyles';
 import {
   validateAmount,
@@ -20,6 +22,8 @@ export default function InvestmentForm({ values, errors, dispatch, onSubmit, isE
   const eligibleAccounts = accounts.filter(
     (a) => (a.type === 'asset' || a.type === 'liability') && a.is_active !== false,
   );
+
+  const isForGold = takesGrams({ type: 'investment', to_account_id: values.to_account_id }, accounts);
 
   function setField(name, value) {
     dispatch({ type: 'SET_FIELD', name, value });
@@ -52,6 +56,8 @@ export default function InvestmentForm({ values, errors, dispatch, onSubmit, isE
       to_account_id: parseInt(values.to_account_id),
       platform: (values.platform ?? '').trim(),
       notes: (values.notes ?? '').trim(),
+      // Empty takes the grams away; into another account they are not sent.
+      ...(isForGold && { gold_grams: values.gold_grams.trim() || null }),
     });
   }
 
@@ -87,6 +93,7 @@ export default function InvestmentForm({ values, errors, dispatch, onSubmit, isE
           error={errors.to_account_id}
           onChange={(accountId) => setField('to_account_id', accountId)}
         />
+        {isForGold && <GramsField value={values.gold_grams} onChange={(v) => setField('gold_grams', v)} error={errors.gold_grams} />}
       </div>
 
       <div>

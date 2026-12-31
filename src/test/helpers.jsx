@@ -104,6 +104,7 @@ export function createMockApi(overrides = {}) {
     refreshPrices: vi.fn().mockResolvedValue({ at: '2026-12-24T23:00:00+05:30', outcome: 'ok', priced: 0, failed: [] }),
     updateSecurity: vi.fn().mockResolvedValue(null),
     getGoldPurchases: vi.fn().mockResolvedValue({ purchases: [] }),
+    setGoldGrams: vi.fn().mockResolvedValue({ id: 1, gold_grams: '4' }),
     addGoldPurchase: vi.fn().mockResolvedValue({ id: 1, date: '2026-12-24', grams: '2', amount: '25000.00', price: '12500.00', value: null, gain: null, absolute_return: null, xirr: null }),
     deleteGoldPurchase: vi.fn().mockResolvedValue(null),
     getAccountBalances: vi.fn().mockResolvedValue({ balances: [], net_worth: '0.00', by_type: { asset: '0.00', liability: '0.00', receivable: '0.00' } }),
